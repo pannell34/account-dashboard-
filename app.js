@@ -106,8 +106,11 @@
   const signedBal = (a, v) => (isLiab(a) ? -Math.abs(v) : v);
   const latest = (a) => a.history[a.history.length - 1];
 
+  /** Balance on a date. Before an account's first entry its first balance counts, so an account added
+   *  later doesn't look like it grew from $0 (which would inflate every percentage). */
   function balanceAt(a, date) {
-    let v = null;
+    if (!a.history.length) return null;
+    let v = a.history[0].balance;
     for (const h of a.history) { if (h.date <= date) v = h.balance; else break; }
     return v;
   }
@@ -350,7 +353,7 @@
     { key: 'hero', title: 'Overview', sub: 'Net worth chart with Assets / Liabilities views', icon: 'chart', color: '#7C5CFF' },
     { key: 'stats', title: 'Highlights', sub: 'Assets, Liabilities and Top mover tiles', icon: 'tiles', color: '#00c853' },
     { key: 'cash', title: 'Cash check', sub: 'Can checking cover the bills before payday', icon: 'wallet', color: '#ff9f0a' },
-    { key: 'budget', title: 'Budget', sub: 'Short, medium and long term costs to check off', icon: 'target', color: '#30d158' },
+    { key: 'budget', title: 'Goals', sub: 'Short, medium and long term goals to check off', icon: 'target', color: '#30d158' },
     { key: 'growth', title: 'Growth', sub: 'Net worth change over time', icon: 'trend', color: '#00b8d9' },
     { key: 'monthly', title: 'Monthly change', sub: 'Bar chart of the last 12 months', icon: 'bars', color: '#0a84ff' },
     { key: 'forecast', title: 'Growth estimator', sub: 'Forecast 1 to 30 years out', icon: 'telescope', color: '#af52de' },
@@ -906,7 +909,7 @@
     });
   }
 
-  // ---------------------------------------------------------------- Budget: short / medium / long term costs
+  // ---------------------------------------------------------------- Goals (stored as state.budget): short / medium / long term costs
   // Each item costs something monthly, yearly or once, and belongs to a term. Check items off when
   // they're attained: one-time goals stay done; monthly items reset each month, yearly items each year.
   const BD_FREQ = { monthly: 'Monthly', annual: 'Yearly', once: 'One time' };
@@ -973,7 +976,7 @@
 
   function renderBudget() {
     const b = budgetState(), tot = budgetTotals();
-    $('#sum-budget').textContent = tot.n ? `${tot.done} of ${tot.n} attained · ${moneyShort(tot.toGo)} to go` : 'Add your first item';
+    $('#sum-budget').textContent = tot.n ? `${tot.done} of ${tot.n} attained · ${moneyShort(tot.toGo)} to go` : 'Add your first goal';
     $('#bdTotals').innerHTML = tot.n ? `
       <div class="bd-tile"><span>Monthly</span><b>${moneyShort(tot.perMonth)}</b><small>per month</small></div>
       <div class="bd-tile"><span>Yearly</span><b>${moneyShort(tot.perYear)}</b><small>per year</small></div>
@@ -991,7 +994,7 @@
     // open items first (soonest target first), attained ones at the bottom
     const sorted = [...list].sort((x, y) => (bdDone(x) - bdDone(y)) || ((x.target || '9999') < (y.target || '9999') ? -1 : (x.target || '9999') > (y.target || '9999') ? 1 : 0));
     $('#bdList').innerHTML = !tot.n
-      ? `<p class="hint bd-empty">Add things you're paying for or saving toward — like car insurance (yearly), a gym membership (monthly), or a vacation or new roof (one time). Check them off as you reach them.</p>`
+      ? `<p class="hint bd-empty">Add goals you're paying for or saving toward — like car insurance (yearly), a gym membership (monthly), or a vacation or new roof (one time). Check them off as you reach them.</p>`
       : sorted.length ? sorted.map(bdRowHTML).join('') : '<p class="hint bd-empty">Nothing in this term yet.</p>';
   }
 
@@ -1014,7 +1017,7 @@
     const seg = (name, opts, val) => `<div class="chips seg" data-seg="${name}">${Object.entries(opts).map(([k, v]) =>
       `<button type="button" data-v="${k}" class="${k === val ? 'active' : ''}">${typeof v === 'string' ? v : `${v.label.replace(' term', '')}<small>${v.hint}</small>`}</button>`).join('')}</div>`;
     openSheet(`
-      <h3>${editing ? 'Edit item' : 'Add budget item'}</h3>
+      <h3>${editing ? 'Edit goal' : 'Add a goal'}</h3>
       <div class="field"><label for="bdName">What is it?</label><input id="bdName" placeholder="e.g. Car insurance, Vacation, New roof" value="${esc(it.name)}" autocomplete="off"/></div>
       <div class="field"><label for="bdCost">Cost</label><div class="money-input"><input id="bdCost" inputmode="decimal" placeholder="0.00" value="${it.cost !== '' && it.cost != null ? it.cost : ''}"/></div></div>
       <div class="field"><label>How often</label>${seg('freq', BD_FREQ, it.freq)}</div>
@@ -1023,7 +1026,7 @@
         <p class="hint" id="bdTargetHint"></p></div>
       <div class="field" id="bdSavedField"><label for="bdSaved">Saved so far <span class="muted">(optional)</span></label><div class="money-input"><input id="bdSaved" inputmode="decimal" placeholder="0.00" value="${+it.saved ? it.saved : ''}"/></div></div>
       <div class="field"><label for="bdNote">Note <span class="muted">(optional)</span></label><input id="bdNote" value="${esc(it.note || '')}" placeholder="e.g. renews in March" autocomplete="off"/></div>
-      <button class="primary-btn" id="bdSave">${editing ? 'Save changes' : 'Add to budget'}</button>
+      <button class="primary-btn" id="bdSave">${editing ? 'Save changes' : 'Add goal'}</button>
       ${editing ? '<button class="danger-btn" id="bdDel">Delete</button>' : ''}
     `, (root) => {
       const pick = { freq: it.freq, term: it.term };
@@ -1076,10 +1079,10 @@
           if (editing.freq !== fields.freq) { editing.doneAt = null; editing.doneFor = null; }
           Object.assign(editing, fields);
         } else b.items.push({ id: uid(), ...fields, doneAt: null, doneFor: null, created: today() });
-        save(); closeSheet(); render(); toast(editing ? 'Saved' : 'Added to your budget');
+        save(); closeSheet(); render(); toast(editing ? 'Saved' : 'Added to your goals');
       };
       if (editing) $('#bdDel', root).onclick = () => {
-        if (!confirm(`Delete “${editing.name}” from your budget?`)) return;
+        if (!confirm(`Delete “${editing.name}” from your goals?`)) return;
         b.items = b.items.filter((x) => x !== editing);
         save(); closeSheet(); render(); toast('Deleted');
       };
