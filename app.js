@@ -43,6 +43,7 @@
     phone: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="2" width="12" height="20" rx="3"/><path d="M11 18h2"/></svg>',
     trash: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg>',
     play: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>',
+    briefcase: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="7" width="18" height="13" rx="2"/><path d="M9 7V5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2M3 13h18"/></svg>',
     target: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.5"/></svg>',
     layout: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="7" rx="2"/><rect x="3" y="14" width="8" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/></svg>',
     tiles: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6" width="5" height="12" rx="1.5"/><rect x="9.5" y="6" width="5" height="12" rx="1.5"/><rect x="16" y="6" width="5" height="12" rx="1.5"/></svg>',
@@ -353,6 +354,7 @@
     { key: 'hero', title: 'Overview', sub: 'Net worth chart with Assets / Liabilities views', icon: 'chart', color: '#7C5CFF' },
     { key: 'stats', title: 'Highlights', sub: 'Assets, Liabilities and Top mover tiles', icon: 'tiles', color: '#00c853' },
     { key: 'cash', title: 'Cash check', sub: 'Can checking cover the bills before payday', icon: 'wallet', color: '#ff9f0a' },
+    { key: 'biz', title: 'Business', sub: 'Business cash flow forecast, 1 month to 5 years', icon: 'briefcase', color: '#64d2ff' },
     { key: 'budget', title: 'Goals', sub: 'Short, medium and long term goals to check off', icon: 'target', color: '#30d158' },
     { key: 'growth', title: 'Growth', sub: 'Net worth change over time', icon: 'trend', color: '#00b8d9' },
     { key: 'monthly', title: 'Monthly change', sub: 'Bar chart of the last 12 months', icon: 'bars', color: '#0a84ff' },
@@ -446,6 +448,7 @@
     renderForecast(total);
     renderCashMini();
     renderBudget();
+    renderBizMini();
 
     // one-line summaries shown on folded section headers
     {
@@ -551,7 +554,9 @@
     if (cc.checkingId === 'none') return null;
     let a = state.accounts.find((x) => x.id === cc.checkingId);
     if (!a) {
-      a = state.accounts.find((x) => x.type === 'checking' && x.plaid) || state.accounts.find((x) => x.type === 'checking') || null;
+      // personal checking — never the business account
+      const personal = (x) => x.type === 'checking' && x.id !== state.biz?.accountId && !/business/i.test(x.name);
+      a = state.accounts.find((x) => personal(x) && x.plaid) || state.accounts.find(personal) || null;
       cc.checkingId = a ? a.id : null;
     }
     return a;
@@ -1085,6 +1090,338 @@
         if (!confirm(`Delete “${editing.name}” from your goals?`)) return;
         b.items = b.items.filter((x) => x !== editing);
         save(); closeSheet(); render(); toast('Deleted');
+      };
+    });
+  }
+
+  // ---------------------------------------------------------------- Business cash flow
+  // Start from the business checking balance, add anticipated income, subtract anticipated expenses,
+  // and see where the balance lands 1 month to 5 years out — plus the lowest point along the way.
+  const BIZ_FREQ = { weekly: 'Weekly', biweekly: 'Every 2 weeks', monthly: 'Monthly', quarterly: 'Quarterly', yearly: 'Yearly', once: 'One time' };
+  const BIZ_PER_MONTH = { weekly: 52 / 12, biweekly: 26 / 12, monthly: 1, quarterly: 1 / 3, yearly: 1 / 12, once: 0 };
+  const BIZ_H = [
+    { months: 1, short: '1M', label: '1 month' }, { months: 2, short: '2M', label: '2 months' },
+    { months: 3, short: '3M', label: '3 months' }, { months: 6, short: '6M', label: '6 months' },
+    { months: 12, short: '1Y', label: '1 year' }, { months: 24, short: '2Y', label: '2 years' },
+    { months: 60, short: '5Y', label: '5 years' },
+  ];
+  const bizState = () => (state.biz ||= { accountId: null, balance: null, items: [], minBalance: 0, growthIn: 0, growthOut: 0, horizon: 12, txAvg: null, txAt: 0 });
+  const horizonDate = (months) => { const d = parseDate(today()); return dateOf(d.getFullYear(), d.getMonth() + months, d.getDate()); };
+
+  function bizAccount() {
+    const bz = bizState();
+    if (bz.accountId === 'none') return null;
+    let a = state.accounts.find((x) => x.id === bz.accountId);
+    if (!a) {
+      const isHunt = (x) => /huntington/i.test(`${x.name} ${x.institution}`);
+      a = state.accounts.find((x) => isHunt(x) && /business/i.test(x.name) && !isLiab(x))
+        || state.accounts.find((x) => isHunt(x) && x.type === 'checking') || null;
+      bz.accountId = a ? a.id : null;
+    }
+    return a;
+  }
+  function bizBalance() {
+    const bz = bizState(), a = bizAccount();
+    if (bz.balance && (bz.balance.date === today() || !a)) return { value: bz.balance.value, source: 'typed' };
+    if (a) {
+      if (a.plaid?.available != null && isFinite(a.plaid.available)) return { value: a.plaid.available, source: 'plaid', account: a };
+      const l = latest(a);
+      if (l) return { value: l.balance, source: 'app', account: a };
+    }
+    return null;
+  }
+
+  /** Every date an item happens from today through `until` (and its end date, if any). */
+  function bizOccurrences(it, until) {
+    const out = [], t = today();
+    if (!it.start || !(+it.amount)) return out;
+    const end = it.end && it.end < until ? it.end : until;
+    const keep = (d) => { if (d >= t && d <= end) out.push(d); };
+    if (it.freq === 'once') { keep(it.start); return out; }
+    if (it.freq === 'weekly' || it.freq === 'biweekly') {
+      const step = it.freq === 'weekly' ? 7 : 14;
+      let d = it.start;
+      if (d < t) d = addDays(d, Math.max(0, Math.floor((ms(t) - ms(d)) / (step * DAY)) - 1) * step); // skip ahead
+      for (let n = 0; d <= end && n < 2000; d = addDays(d, step), n++) keep(d);
+      return out;
+    }
+    const s = parseDate(it.start), stepM = it.freq === 'monthly' ? 1 : it.freq === 'quarterly' ? 3 : 12;
+    for (let k = 0; k < 2000; k++) {
+      const d = dateOf(s.getFullYear(), s.getMonth() + k * stepM, s.getDate());
+      if (d > end) break;
+      keep(d);
+    }
+    return out;
+  }
+
+  /** Projects the balance: horizon values, the event-by-event path, and lowest points. */
+  function bizProject() {
+    const bz = bizState(), bal = bizBalance();
+    if (!bal) return null;
+    const t = today(), last = horizonDate(60);
+    const events = [];
+    for (const it of bz.items) {
+      const g = (it.kind === 'in' ? +bz.growthIn : +bz.growthOut) || 0;
+      for (const d of bizOccurrences(it, last)) {
+        const yrs = Math.floor((ms(d) - ms(t)) / (365.25 * DAY));     // amounts step up on each anniversary
+        const amt = (+it.amount) * (1 + g / 100) ** yrs;
+        events.push({ d, v: it.kind === 'in' ? amt : -amt, it });
+      }
+    }
+    events.sort((a, b) => (a.d < b.d ? -1 : a.d > b.d ? 1 : (b.v - a.v))); // same day: money in first
+    const path = [{ d: t, v: bal.value }];
+    let run = bal.value;
+    for (const e of events) { run += e.v; path.push({ d: e.d, v: run, e }); }
+    const at = (date) => { let v = bal.value; for (const p of path) { if (p.d <= date) v = p.v; else break; } return cents(v); };
+    const lowest = (date) => {
+      let m = { v: bal.value, d: t };
+      for (const p of path) { if (p.d > date) break; if (p.v < m.v) m = { v: p.v, d: p.d }; }
+      return { v: cents(m.v), d: m.d };
+    };
+    const firstBelow = (limit, date) => path.find((p) => p.d <= date && p.v < limit) || null;
+    const horizons = BIZ_H.map((h) => {
+      const date = horizonDate(h.months), value = at(date);
+      return { ...h, date, value, change: cents(value - bal.value), low: lowest(date) };
+    });
+    const perMonth = (kind) => bz.items.filter((x) => x.kind === kind).reduce((sum, x) => sum + (+x.amount || 0) * (BIZ_PER_MONTH[x.freq] || 0), 0);
+    return { bz, bal, events, path, horizons, firstBelow, inPM: perMonth('in'), outPM: perMonth('out') };
+  }
+
+  // ---- Plaid: typical money in / out from the business account's recent transactions
+  let bizLoading = false;
+  async function refreshBizTx({ force = false } = {}) {
+    const bz = bizState(), a = bizAccount();
+    if (!plaidReady() || !a?.plaid || bizLoading) return 'skip';
+    if (!force && Date.now() - (bz.txAt || 0) < 10 * 60 * 1000) return 'fresh';
+    const item = state.plaid.items.find((i) => i.id === a.plaid.itemId);
+    if (!item) return 'skip';
+    bizLoading = true;
+    try {
+      const days = 90;
+      const { transactions } = await plaidApi('/transactions', { item: item.enc, days, account_id: a.plaid.accountId });
+      const posted = (transactions || []).filter((x) => !x.pending);
+      const sumIn = posted.filter((x) => x.amount < 0).reduce((sum, x) => sum - x.amount, 0);
+      const sumOut = posted.filter((x) => x.amount > 0).reduce((sum, x) => sum + x.amount, 0);
+      const k = 30.4375 / days;
+      bz.txAvg = { in: cents(sumIn * k), out: cents(sumOut * k), days, n: posted.length, account: a.name };
+      bz.txAt = Date.now(); bz.txError = null;
+      save();
+      return 'ok';
+    } catch (e) { bz.txError = e.message; save(); return 'error'; }
+    finally { bizLoading = false; }
+  }
+
+  // ---- home card
+  const signedMoney = (v) => `${v < 0 ? '−' : ''}${money(Math.abs(v))}`;
+  function bizTilesHTML(r, selectable = false) {
+    return `<div class="bz-tiles">${r.horizons.map((h) => `
+      <${selectable ? 'button' : 'div'} class="bz-tile ${h.value < 0 ? 'neg' : ''} ${selectable && h.months === +r.bz.horizon ? 'active' : ''}" ${selectable ? `data-h="${h.months}"` : ''}>
+        <span>${h.short}</span><b>${state.settings.hide ? '••••' : `${h.value < 0 ? '−' : ''}${compact.format(Math.abs(h.value))}`}</b>
+        <small class="${h.change >= 0 ? 'up' : 'down'}">${signedTiny(h.change)}</small>
+      </${selectable ? 'button' : 'div'}>`).join('')}</div>`;
+  }
+  function renderBizMini() {
+    const r = bizProject(), box = $('#bzMini');
+    if (!r) {
+      box.innerHTML = '<p class="hint">Pick your Huntington business checking (or type its balance), then add the income and expenses you expect.</p>';
+      $('#sum-biz').textContent = 'Set up';
+      return;
+    }
+    const y1 = r.horizons.find((h) => h.months === 12);
+    const minB = +r.bz.minBalance || 0;
+    const warn = r.firstBelow(minB, y1.date);
+    box.innerHTML = `
+      <p class="cc-meta">${esc(r.bal.account?.name || 'Business checking')} · ${money(r.bal.value)} today${r.bz.items.length ? '' : ' · <b>add income and expenses to forecast</b>'}</p>
+      ${bizTilesHTML(r)}
+      ${warn ? `<div class="cc-warn">⚠︎ Drops below ${minB ? money(minB) : '$0'} on ${fmtDate(warn.d, { month: 'short', day: 'numeric', year: 'numeric' })}</div>`
+        : `<p class="cc-meta">Lowest in the next year: <b>${signedMoney(y1.low.v)}</b> on ${fmtDate(y1.low.d, { month: 'short', day: 'numeric' })}</p>`}`;
+    $('#sum-biz').textContent = `In 1 year: ${signedMoney(y1.value)}`;
+  }
+
+  // ---- full screen
+  function bizItemRow(it) {
+    const next = bizOccurrences(it, horizonDate(60))[0];
+    const pm = (+it.amount || 0) * (BIZ_PER_MONTH[it.freq] || 0);
+    return `<button class="bz-item ${it.kind}" data-bz="${it.id}">
+      <span class="bz-dot"></span>
+      <span class="bz-main"><span class="bz-name">${esc(it.name)}</span>
+        <span class="bz-sub">${BIZ_FREQ[it.freq]}${next ? ` · next ${fmtDate(next, { month: 'short', day: 'numeric', year: next.slice(0, 4) !== today().slice(0, 4) ? 'numeric' : undefined })}` : ' · nothing upcoming'}${it.end ? ` · until ${fmtDate(it.end, { month: 'short', year: 'numeric' })}` : ''}${it.freq !== 'once' && it.freq !== 'monthly' ? ` · ≈ ${money(pm)}/mo` : ''}</span></span>
+      <span class="bz-amt">${it.kind === 'in' ? '+' : '−'}${money(+it.amount || 0)}</span>
+    </button>`;
+  }
+
+  function bizSheet() {
+    const bz = bizState();
+    bizAccount();
+    const assets = state.accounts.filter((a) => !isLiab(a));
+    openSheet(`
+      <div class="cc-title"><h3>Business cash flow</h3></div>
+      <p class="hint">Where your business balance is headed, from today's balance plus the income and expenses you expect.</p>
+      <div class="cc-block">
+        <div class="field"><label for="bzAcct">Business account</label>
+          <select id="bzAcct">${assets.map((a) => `<option value="${a.id}">${esc(a.name)}${a.plaid?.mask ? ` ••${esc(a.plaid.mask)}` : ''}</option>`).join('')}<option value="none">None — I'll type the balance</option></select></div>
+        <div class="field"><label for="bzBal">Balance today</label>
+          <div class="money-input"><input id="bzBal" inputmode="decimal" autocomplete="off"/></div>
+          <p class="hint" id="bzBalHint"></p></div>
+      </div>
+      <div class="bz-hero" id="bzHero"></div>
+      <div class="fc-chart"><svg id="bzChart" class="chart"></svg></div>
+      <div id="bzTiles"></div>
+      <div id="bzLow"></div>
+      <h2 class="cc-h">Money in</h2>
+      <div class="bz-list" id="bzIn"></div>
+      <button class="ghost-btn" data-add="in">+ Add income</button>
+      <h2 class="cc-h">Money out</h2>
+      <div class="bz-list" id="bzOut"></div>
+      <button class="ghost-btn" data-add="out">+ Add expense</button>
+      <div class="cc-math" id="bzPM"></div>
+      <div id="bzAvg"></div>
+      <h2 class="cc-h">Assumptions</h2>
+      <div class="cc-block">
+        <div class="field"><label for="bzMin">Minimum balance to keep <span class="muted">(optional)</span></label>
+          <div class="money-input"><input id="bzMin" inputmode="decimal" placeholder="0" value="${+bz.minBalance ? bz.minBalance : ''}"/></div>
+          <p class="hint">You'll get a warning if the forecast dips below this.</p></div>
+        <div class="ce-grid two">
+          <div class="field"><label for="bzGin">Income growth / yr</label><input id="bzGin" inputmode="decimal" placeholder="0%" value="${+bz.growthIn ? bz.growthIn : ''}"/></div>
+          <div class="field"><label for="bzGout">Expense growth / yr</label><input id="bzGout" inputmode="decimal" placeholder="0%" value="${+bz.growthOut ? bz.growthOut : ''}"/></div>
+        </div>
+        <p class="hint">Amounts step up by these percentages on each anniversary — useful for the 2- and 5-year numbers.</p>
+      </div>
+      <p class="hint">An estimate from what you enter — actual timing and amounts will vary.</p>
+    `, (root) => {
+      $('#bzAcct', root).value = bz.accountId === 'none' || !bizAccount() ? 'none' : bz.accountId;
+      const fill = () => updateBiz(root);
+      $('#bzAcct', root).onchange = (e) => {
+        bz.accountId = e.target.value; bz.balance = null; bz.txAvg = null; save(); fill(); render();
+        refreshBizTx({ force: true }).then((x) => { if (x === 'ok' || x === 'error') fill(); });
+      };
+      $('#bzBal', root).oninput = (e) => {
+        const v = parseMoney(e.target.value);
+        bz.balance = e.target.value.trim() && isFinite(v) ? { value: v, date: today() } : null;
+        save(); fill(); render();
+      };
+      const num = (el, key, min = -Infinity) => (el.oninput = (e) => { const v = parseFloat(String(e.target.value).replace(/[^0-9.\-]/g, '')); bz[key] = isFinite(v) ? Math.max(min, v) : 0; save(); fill(); render(); });
+      num($('#bzMin', root), 'minBalance', 0); num($('#bzGin', root), 'growthIn'); num($('#bzGout', root), 'growthOut');
+      // listen on this screen's own content (the sheet container itself is reused by every screen)
+      root.querySelector('.sheet-body').addEventListener('click', (e) => {
+        const add = e.target.closest('[data-add]'); if (add) return bizItemSheet(null, add.dataset.add);
+        const it = e.target.closest('[data-bz]'); if (it) return bizItemSheet(it.dataset.bz);
+        const h = e.target.closest('[data-h]'); if (h) { bz.horizon = +h.dataset.h; save(); fill(); return; }
+        const use = e.target.closest('[data-useavg]');
+        if (use && bz.txAvg) {
+          const start = addDays(today(), 30);
+          if (bz.txAvg.in > 0) bz.items.push({ id: uid(), kind: 'in', name: 'Typical income (avg)', amount: bz.txAvg.in, freq: 'monthly', start, end: null });
+          if (bz.txAvg.out > 0) bz.items.push({ id: uid(), kind: 'out', name: 'Typical expenses (avg)', amount: bz.txAvg.out, freq: 'monthly', start, end: null });
+          save(); fill(); render(); toast('Added your averages — edit them any time');
+        }
+      });
+      fill();
+      refreshBizTx().then((x) => { if (x === 'ok' || x === 'error') fill(); });
+    });
+  }
+
+  function updateBiz(root) {
+    const bz = bizState(), r = bizProject(), a = bizAccount();
+    const balEl = $('#bzBal', root);
+    if (document.activeElement !== balEl) balEl.value = r ? r.bal.value.toFixed(2) : '';
+    $('#bzBalHint', root).innerHTML = !r ? 'Type the business account balance.'
+      : r.bal.source === 'typed' ? (a ? `Typed in for today. <button class="link-inline" id="bzUseSync">Use ${esc(a.name)}'s synced balance</button>` : 'Typed in.')
+      : r.bal.source === 'plaid' ? `Available balance from Plaid · updated ${ago(a.plaid.syncedAt || state.plaid.lastSync)}`
+      : `Latest balance saved for ${esc(a.name)}`;
+    const us = $('#bzUseSync', root);
+    if (us) us.onclick = () => { bz.balance = null; save(); updateBiz(root); render(); };
+
+    $('#bzIn', root).innerHTML = bz.items.filter((x) => x.kind === 'in').map(bizItemRow).join('') || '<p class="hint">No income yet — e.g. client payments, retainers, sales.</p>';
+    $('#bzOut', root).innerHTML = bz.items.filter((x) => x.kind === 'out').map(bizItemRow).join('') || '<p class="hint">No expenses yet — e.g. payroll, rent, software, quarterly taxes.</p>';
+
+    if (!r) { ['#bzHero', '#bzTiles', '#bzLow', '#bzPM'].forEach((sel) => ($(sel, root).innerHTML = '')); $('#bzChart', root).innerHTML = ''; }
+    else {
+      const sel = r.horizons.find((h) => h.months === +bz.horizon) || r.horizons[4];
+      $('#bzHero', root).innerHTML = `<div class="muted small">In ${sel.label} · ${fmtDate(sel.date, { month: 'short', day: 'numeric', year: 'numeric' })}</div>
+        <div class="fc-total ${sel.value < 0 ? 'neg' : ''}">${signedMoney(sel.value)}</div>
+        <div class="hero-change"><span class="${sel.change >= 0 ? 'up' : 'down'}">${signed(sel.change)}</span><span class="muted small">from today's ${money(r.bal.value)}</span></div>`;
+      const pts = r.path.filter((p) => p.d <= sel.date).map((p) => ({ d: p.d, t: ms(p.d), v: p.v }));
+      pts.push({ d: sel.date, t: ms(sel.date), v: sel.value });
+      const minB = +bz.minBalance || 0;
+      const extra = sel.low.v < Math.max(minB, 0) + 1 || minB ? [{ pts: [{ t: pts[0].t, v: minB }, { t: pts[pts.length - 1].t, v: minB }], color: 'rgba(255,176,32,.7)', dash: '5 4' }] : [];
+      areaChart($('#bzChart', root), pts, {
+        height: 170, colors: sel.value >= r.bal.value ? ['#64d2ff', '#00D4FF', '#30d158'] : ['#FFB020', '#FF4D9D', '#FF3B5C'],
+        labels: ['Today', fmtDate(sel.date, { month: 'short', year: 'numeric' })], extra,
+        onScrub: (p) => {
+          const head = $('#bzHero', root).querySelector('.muted'), tot = $('#bzHero', root).querySelector('.fc-total');
+          if (!p) { head.textContent = `In ${sel.label} · ${fmtDate(sel.date, { month: 'short', day: 'numeric', year: 'numeric' })}`; tot.textContent = signedMoney(sel.value); return; }
+          head.textContent = p.d === today() ? 'Today' : fmtDate(p.d, { month: 'short', day: 'numeric', year: 'numeric' });
+          tot.textContent = signedMoney(p.v);
+        },
+      });
+      $('#bzTiles', root).innerHTML = bizTilesHTML(r, true);
+      const below = r.firstBelow(minB, sel.date);
+      $('#bzLow', root).innerHTML = below
+        ? `<div class="cc-warn">⚠︎ Drops to ${signedMoney(below.v)} on ${fmtDate(below.d, { month: 'short', day: 'numeric', year: 'numeric' })}${below.e ? ` (after ${esc(below.e.it.name)})` : ''} — below ${minB ? `your ${money(minB)} minimum` : '$0'}. Lowest in ${sel.label}: ${signedMoney(sel.low.v)} on ${fmtDate(sel.low.d, { month: 'short', day: 'numeric', year: 'numeric' })}.</div>`
+        : `<p class="cc-meta">Lowest point in ${sel.label}: <b>${signedMoney(sel.low.v)}</b> on ${fmtDate(sel.low.d, { month: 'short', day: 'numeric', year: 'numeric' })}${minB ? ` · stays above your ${money(minB)} minimum` : ''}</p>`;
+      const net = r.inPM - r.outPM;
+      const once = bz.items.filter((x) => x.freq === 'once');
+      $('#bzPM', root).innerHTML = `
+        <div class="cc-line"><span>Recurring money in</span><span class="up">+${money(r.inPM)}/mo</span></div>
+        <div class="cc-line"><span>Recurring money out</span><span class="down">−${money(r.outPM)}/mo</span></div>
+        <div class="cc-line total ${net >= 0 ? 'up' : 'down'}"><span>Net per month</span><span>${signed(net)}/mo</span></div>
+        ${once.length ? `<div class="cc-skip">Plus ${once.length} one-time item${once.length === 1 ? '' : 's'}, counted on ${once.length === 1 ? 'its' : 'their'} date${once.length === 1 ? '' : 's'}.</div>` : ''}`;
+    }
+
+    const avg = bz.txAvg, box = $('#bzAvg', root);
+    box.innerHTML = !plaidReady() || !a?.plaid
+      ? '<p class="hint">Tip: connect your Huntington business account with Plaid (+ → Connect automatically → Bank) to see your actual monthly averages here.</p>'
+      : bz.txError ? `<p class="hint">Couldn't read transactions: ${esc(bz.txError)}</p>`
+      : !avg ? '<p class="hint">Reading recent transactions…</p>'
+      : `<div class="bz-avg"><div><b>Last ${avg.days} days in ${esc(avg.account)}</b>
+          <span>About <span class="up">+${money(avg.in)}</span> in and <span class="down">−${money(avg.out)}</span> out per month (${avg.n} transactions, including any transfers).</span></div>
+          <button class="chip-btn" data-useavg>Use as typical income &amp; expenses</button></div>`;
+  }
+
+  function bizItemSheet(id, kind = 'out') {
+    const bz = bizState();
+    const editing = bz.items.find((x) => x.id === id);
+    const it = editing ? { ...editing } : { kind, name: '', amount: '', freq: 'monthly', start: addDays(today(), 1), end: '' };
+    openSheet(`
+      <button class="back-btn" id="biBack">‹ Business cash flow</button>
+      <h3>${editing ? 'Edit' : 'Add'} ${it.kind === 'in' ? 'income' : 'expense'}</h3>
+      <div class="chips seg" data-seg="kind"><button type="button" data-v="in" class="${it.kind === 'in' ? 'active' : ''}">Money in</button><button type="button" data-v="out" class="${it.kind === 'out' ? 'active' : ''}">Money out</button></div>
+      <div class="field"><label for="biName">Name</label><input id="biName" value="${esc(it.name)}" placeholder="${it.kind === 'in' ? 'e.g. Client retainer' : 'e.g. Payroll, Rent, Quarterly taxes'}" autocomplete="off"/></div>
+      <div class="field"><label for="biAmt">Amount</label><div class="money-input"><input id="biAmt" inputmode="decimal" placeholder="0.00" value="${it.amount !== '' && it.amount != null ? it.amount : ''}"/></div></div>
+      <div class="field"><label>How often</label><div class="chips bz-freq" data-seg="freq">${Object.entries(BIZ_FREQ).map(([k, v]) => `<button type="button" data-v="${k}" class="${k === it.freq ? 'active' : ''}">${v}</button>`).join('')}</div></div>
+      <div class="field"><label for="biStart" id="biStartLbl">${it.freq === 'once' ? 'Date' : 'Next date'}</label><input id="biStart" type="date" value="${it.start || ''}"/></div>
+      <div class="field" id="biEndF"><label for="biEnd">Ends <span class="muted">(optional)</span></label><input id="biEnd" type="date" value="${it.end || ''}"/><p class="hint">Leave empty if it keeps going.</p></div>
+      <button class="primary-btn" id="biSave">${editing ? 'Save changes' : 'Add'}</button>
+      ${editing ? '<button class="danger-btn" id="biDel">Delete</button>' : ''}
+    `, (root) => {
+      const pick = { kind: it.kind, freq: it.freq };
+      const sync = () => {
+        $('#biEndF', root).hidden = pick.freq === 'once';
+        $('#biStartLbl', root).textContent = pick.freq === 'once' ? 'Date' : 'Next date';
+        root.querySelector('h3').textContent = `${editing ? 'Edit' : 'Add'} ${pick.kind === 'in' ? 'income' : 'expense'}`;
+      };
+      root.querySelectorAll('[data-seg]').forEach((g) => (g.onclick = (e) => {
+        const b = e.target.closest('[data-v]'); if (!b) return;
+        pick[g.dataset.seg] = b.dataset.v;
+        g.querySelectorAll('[data-v]').forEach((x) => x.classList.toggle('active', x === b));
+        sync();
+      }));
+      sync();
+      $('#biBack', root).onclick = bizSheet;
+      if (!editing) setTimeout(() => $('#biName', root).focus(), 350);
+      $('#biSave', root).onclick = () => {
+        const name = $('#biName', root).value.trim(), amount = parseMoney($('#biAmt', root).value), start = $('#biStart', root).value;
+        if (!name) return toast('Give it a name');
+        if (!isFinite(amount) || amount <= 0) return toast('Enter the amount');
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(start)) return toast('Pick the date');
+        const end = pick.freq === 'once' ? null : ($('#biEnd', root).value || null);
+        const fields = { kind: pick.kind, name, amount, freq: pick.freq, start, end };
+        if (editing) Object.assign(editing, fields); else bz.items.push({ id: uid(), ...fields });
+        save(); render(); bizSheet(); toast(editing ? 'Saved' : 'Added');
+      };
+      if (editing) $('#biDel', root).onclick = () => {
+        if (!confirm(`Delete “${editing.name}”?`)) return;
+        bz.items = bz.items.filter((x) => x !== editing); save(); render(); bizSheet();
       };
     });
   }
@@ -1702,6 +2039,7 @@
             plaid: data.plaid?.items ? { items: data.plaid.items, lastSync: 0 } : state.plaid,
             cash: data.cash || state.cash,
             budget: data.budget || state.budget,
+            biz: data.biz || state.biz,
           };
           save(); closeSheet(); render(); toast('Backup restored');
         } catch { toast('That file is not a valid backup'); }
@@ -1803,6 +2141,7 @@
   $('#stats').onclick = openFromTile;
   $('#btnCash').onclick = () => cashSheet();
   $('#bdAdd').onclick = () => budgetItemSheet();
+  $('#btnBiz').onclick = () => bizSheet();
   $('#bdFilter').onclick = (e) => {
     const b = e.target.closest('[data-term]'); if (!b) return;
     budgetState().filter = b.dataset.term; save(); renderBudget();

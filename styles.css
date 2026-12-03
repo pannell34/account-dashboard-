@@ -650,3 +650,32 @@ button.set-row:active { background: rgba(255,255,255,.07); }
 .bd-togo { font-weight: 700; font-size: 14px; font-variant-numeric: tabular-nums; flex: none; }
 .seg { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; }
 .seg button { display: flex; flex-direction: column; align-items: center; gap: 1px; padding: 9px 4px; }
+
+/* ---------- business cash flow ---------- */
+#bizCard .fold-inner { display: flex; flex-direction: column; gap: 12px; }
+.bz-tiles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.bz-tile { display: flex; flex-direction: column; align-items: flex-start; padding: 9px 8px; border-radius: 12px; min-width: 0; text-align: left;
+  background: rgba(255,255,255,.045); border: 1px solid var(--border); }
+.bz-tile span { font-size: 11px; font-weight: 700; color: var(--muted); }
+.bz-tile b { font-size: 15px; font-weight: 800; margin-top: 2px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.bz-tile small { font-size: 11px; font-weight: 600; white-space: nowrap; }
+.bz-tile.neg b { color: var(--down); }
+button.bz-tile.active { border-color: rgba(100,210,255,.6); background: linear-gradient(135deg, rgba(100,210,255,.22), rgba(48,209,88,.1)); }
+.bz-hero .fc-total.neg { background: none; color: var(--down); -webkit-text-fill-color: var(--down); }
+.bz-list { display: flex; flex-direction: column; gap: 8px; }
+.bz-item { display: flex; align-items: center; gap: 10px; padding: 11px 12px; border-radius: 14px; text-align: left; width: 100%;
+  background: rgba(255,255,255,.045); border: 1px solid var(--border); }
+.bz-item:active { transform: scale(.99); }
+.bz-dot { width: 8px; height: 8px; border-radius: 50%; flex: none; }
+.bz-item.in .bz-dot { background: var(--up); box-shadow: 0 0 8px var(--up); }
+.bz-item.out .bz-dot { background: var(--down); box-shadow: 0 0 8px var(--down); }
+.bz-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.bz-name { font-weight: 700; font-size: 15px; }
+.bz-sub { font-size: 12px; color: var(--muted); }
+.bz-amt { font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.bz-item.in .bz-amt { color: var(--up); }
+.bz-avg { display: flex; flex-direction: column; gap: 10px; padding: 12px 14px; border-radius: 14px; background: rgba(100,210,255,.08); border: 1px solid rgba(100,210,255,.25); font-size: 13px; line-height: 1.4; }
+.bz-avg b { display: block; margin-bottom: 2px; }
+.bz-avg .chip-btn { align-self: flex-start; }
+.bz-freq { display: grid; grid-template-columns: repeat(3, 1fr); }
+.ce-grid.two { grid-template-columns: 1fr 1fr; }
