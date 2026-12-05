@@ -1,7 +1,9 @@
 # Working notes: where we are
 
-Last updated: Dec 5, 2026. **PR #17 is merged and live.** Nothing is in progress and no work is unfinished.
-Next step: wait for the user's next feature request.
+Last updated: Dec 5, 2026. **PR #17 is merged and live.**
+In progress: **fix for Additional income in the cash check** (pushed to the dev branch, PR not opened yet). The user reported that adding income didn't change worst/best case or "How it adds up".
+Cause: monthly income dates were placed in the bill cycle (e.g. Nov 15 instead of the upcoming Dec 15), so they were treated as already passed and left out of the worst case. Income after payday was silently skipped.
+Next step: ask the user whether to open the PR. Also ask whether income arriving *after* payday should count (right now it's listed as "not counted" with the reason).
 
 ## The project
 - **Net Worth** is a personal-finance PWA. The user runs it from their iPhone home screen. They aren't technical, so explain things in plain language with short steps.
@@ -16,7 +18,7 @@ Next step: wait for the user's next feature request.
 | `app.js` (~2,800 lines, one IIFE) | Everything: state (`localStorage` key `networth.v1`), rendering, sheets, charts, Plaid client, cash check, goals, business, Face ID |
 | `styles.css` | Dark, vibrant theme. New CSS is appended at the end. |
 | `celebrate.js` | Four rotating 16-bit celebrations: coins + duck (slot-machine sound), thunder god, rocket, sumo |
-| `sw.js` | Cache-first service worker. **Bump `CACHE` (now `networth-v21`) on every release** or phones keep the old version. |
+| `sw.js` | Cache-first service worker. **Bump `CACHE` (now `networth-v22`) on every release** or phones keep the old version. |
 | `worker/src/index.js` + `worker/wrangler.toml` | Cloudflare Worker for Plaid: `/ping`, `/link-token`, `/exchange`, `/accounts`, `/transactions`, `/remove`. Access tokens are sealed with AES-GCM. |
 | `.github/workflows/pages.yml` | Deploys the site from `main` |
 | `.github/workflows/deploy-plaid-worker.yml` | Deploys the worker (`PLAID_ENV` = production). Secrets live only in GitHub Secrets. |
@@ -28,6 +30,8 @@ Next step: wait for the user's next feature request.
 - Home: `render`, `applyFolds` (fold state in `settings.collapsed` as `fold:<key>`), `renderGrowth`, `renderForecast`
 - Sheets: `openSheet(html, onMount)`. The sheet body is reused, so **attach listeners to `.sheet-body` or inner elements, not to the root** (otherwise they stack up).
 - Cash check: `ccSettings`, `nextPayday`, `cashCycle`, `checkingAccount` (skips business accounts), `computeCash`, `applyCashTx` (Plaid auto-clear and deposit matching), `cashSheet`, `updateCash`, `incomeSheet`
+  - Bills use the cycle (`cycleStartDay`, default 10). **Income uses real dates instead**: `incomeDue` = the next date if it's before payday, otherwise one since the last payday (`lastPayday`), otherwise the next. Received marks and per-date amounts are stored in `cc.cleared[key]` / `cc.incAmts[key]` with `key = incKey(it, due)` (the cycle that date falls in for monthly income, `'once'` for one-time income). `migrateIncome` (flag `cc.incV = 2`) moved the older data.
+  - Amount boxes don't redraw the rows the moment you leave them. Redrawing then would swallow a tap on "Mark cleared/received".
 - Goals (stored as `budget`, shown as "Goals"): `budgetState`, `renderBudget`, `budgetItemSheet`
 - Business: `bizState`, `bizSeason`/`inSeason`/`amountOn`/`avgAmount`, `bizOccurrences`, `bizProject`, `bizSheet` (drop-downs `bsec`, open state in `biz.open`), `updateBiz`, `bizItemSheet`
 - Settings: `settingsSheet` (iOS-style drop-downs `.set-sec`; summary IDs `ssum-*`, separate from the home `sum-*` IDs)

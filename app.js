@@ -586,8 +586,54 @@
     return { value: 0, kind: 'missing', label: "Enter this month's amount from Wallet" };
   }
 
-  /** This cycle's amount for an income item (you can change it on the screen), else its usual amount. */
-  const incomeAmount = (it, cyc) => { const v = ccSettings().incAmts?.[cyc.key]?.[it.id]; return v != null ? v : +it.amount || 0; };
+  // ---- Additional income works on real dates, not the bill cycle: money that has already come in is
+  // part of the checking balance, so what matters is what still arrives before payday.
+  /** Payday before the next one (the start of the current pay period). */
+  const lastPayday = (pay) => addDays(pay, -(ccSettings().paycheck.every || 14));
+  /** The date an income item is expected: one-time = its date. Monthly = the next one coming up (today
+   *  or later) if it lands before payday, else one that came due since your last paycheck, else the next. */
+  function incomeDue(it, t = today(), pay = nextPayday(t)) {
+    if (it.when === 'once') return it.date || null;
+    const day = +it.day || 1, d = parseDate(t);
+    let next = dateOf(d.getFullYear(), d.getMonth(), day);
+    if (next < t) next = dateOf(d.getFullYear(), d.getMonth() + 1, day);
+    const n = parseDate(next), prev = dateOf(n.getFullYear(), n.getMonth() - 1, day);
+    if (next < pay) return next;
+    if (prev >= lastPayday(pay) && prev < t) return prev;
+    return next;
+  }
+  /** Where "received" and per-date amounts are kept: one per month for monthly income (the cycle that
+   *  date falls in), one for good for one-time income. */
+  const incKey = (it, due) => (it.when === 'once' || !due ? 'once' : cashCycle(due).key);
+  /** The amount for that date (you can change it on the screen), else its usual amount. */
+  const incomeAmount = (it, key) => { const v = ccSettings().incAmts?.[key]?.[it.id]; return v != null ? v : +it.amount || 0; };
+
+  /** Income marks used to be filed under the cycle you were in when you made them. Re-file them by date. */
+  function migrateIncome(cc) {
+    if (cc.incV === 2) return;
+    cc.incAmts ||= {};
+    const cur = cashCycle().key, t = today(), pay = nextPayday(t);
+    for (const it of cc.income || []) {
+      if (it.when === 'once') {
+        for (const store of [cc.cleared, cc.incAmts]) {
+          for (const k of Object.keys(store)) {
+            if (k === 'once' || store[k]?.[it.id] == null) continue;
+            (store.once ||= {})[it.id] ??= store[k][it.id];
+            delete store[k][it.id];
+          }
+        }
+      } else {
+        // An amount typed in on the old screen was meant for the payment coming up, so it moves with it.
+        const v = cc.incAmts[cur]?.[it.id], got = cc.cleared[cur]?.[it.id], key = incKey(it, incomeDue(it, t, pay));
+        if (v != null && key !== cur && !(got && !got.skip) && cc.incAmts[key]?.[it.id] == null) {
+          (cc.incAmts[key] ||= {})[it.id] = v;
+          delete cc.incAmts[cur][it.id];
+        }
+      }
+    }
+    cc.incV = 2;
+    save();
+  }
 
   function computeCash() {
     const cc = ccSettings(), cyc = cashCycle(), pay = nextPayday(), t = today();
@@ -604,17 +650,20 @@
     });
     // Additional income: counted when expected before payday and not yet received.
     // "Maybe" income (and anything past its expected date) only counts in the best case.
-    const inc = (cc.income ||= []).map((it) => {
-      const due = it.when === 'once' ? it.date : dueDate(cyc, +it.day || 1);
-      const c = cl[it.id], got = !!(c && !c.skip), amt = { value: incomeAmount(it, cyc) };
+    cc.income ||= [];
+    migrateIncome(cc);
+    const lastPay = lastPayday(pay);
+    const inc = cc.income.map((it) => {
+      const due = incomeDue(it, t, pay), key = incKey(it, due);
+      const c = cc.cleared[key]?.[it.id], got = !!(c && !c.skip), amt = { value: incomeAmount(it, key) };
       let status, worst = false, best = false;
       if (got) status = 'received';
       else if (!due) status = 'after';
-      else if (it.when === 'once' && due < cyc.start) status = 'old';
+      else if (due < lastPay) status = 'old';
       else if (due >= pay) status = 'after';
       else if (due < t) { status = 'late'; best = true; }
       else { status = it.sure ? 'expected' : 'maybe'; best = true; worst = !!it.sure; }
-      return { it, due, amt, c, status, worst, best };
+      return { it, due, key, amt, c, status, worst, best };
     });
     const bal = checkingBalance();
     const owed = (k) => cents(rows.filter((r) => r[k]).reduce((sum, r) => sum + r.amt.value, 0));
@@ -630,7 +679,7 @@
       };
     };
     const missing = rows.filter((x) => x.amt.kind === 'missing' && x.worst).map((x) => x.it.name);
-    return { cc, cyc, pay, rows, inc, bal, missing, worst: result('worst'), best: result('best') };
+    return { cc, cyc, pay, lastPay, rows, inc, bal, missing, worst: result('worst'), best: result('best') };
   }
 
   // ---- Plaid transactions: auto-clear bills, and estimate the Apple Card payment
@@ -653,14 +702,17 @@
       const now = hits.find((h) => h.date >= cyc.start && h.date <= t);
       if (now && !cl[it.id]) cl[it.id] = { by: 'plaid', date: now.date, name: now.name, amount: now.amount, pending: now.pending };
     }
-    // income: a deposit (money in) whose name has one of the match words
+    // income: a deposit (money in) whose name has one of the match words, from a week before its date on
+    migrateIncome(cc);
+    const pay = nextPayday(t);
     for (const it of cc.income || []) {
-      const words = matchWords(it);
-      if (!words.length) continue;
-      const hit = txs.filter((tx) => tx.amount < 0 && tx.date >= cyc.start && tx.date <= t
+      const words = matchWords(it), due = incomeDue(it, t, pay);
+      if (!words.length || !due) continue;
+      const from = addDays(due, -7), icl = (cc.cleared[incKey(it, due)] ||= {});
+      const hit = txs.filter((tx) => tx.amount < 0 && tx.date >= from && tx.date <= t
         && words.some((w) => `${tx.name} ${tx.merchant_name}`.toLowerCase().includes(w)))
         .sort((a, b) => (a.date < b.date ? 1 : -1))[0];
-      if (hit && !cl[it.id]) cl[it.id] = { by: 'plaid', date: hit.date, name: hit.name, amount: -hit.amount, pending: hit.pending };
+      if (hit && !icl[it.id]) icl[it.id] = { by: 'plaid', date: hit.date, name: hit.name, amount: -hit.amount, pending: hit.pending };
     }
   }
   let ccLoading = false;
@@ -752,17 +804,17 @@
   }
 
   const INC_STATUS = {
-    received: ['ok', 'Received this cycle'],
-    expected: ['due', 'Counted · expected before payday'],
-    maybe: ['check', 'Best case only · not guaranteed'],
-    late: ['warn', 'Best case only · expected date passed — mark received if it came in'],
-    after: ['muted', 'Not counted · expected after payday'],
-    old: ['muted', 'Not counted · that date was in an earlier cycle'],
+    received: ['ok', () => 'Received — already in your checking balance'],
+    expected: ['due', () => 'Counted in both cases · comes before payday'],
+    maybe: ['check', () => 'Best case only · not guaranteed'],
+    late: ['warn', () => 'Best case only · expected date passed — mark received if it came in'],
+    after: ['muted', (r) => `Not counted · comes after your ${shortDay(r.pay)} payday`],
+    old: ['muted', () => 'Not counted · that date was before your last payday'],
   };
   function incomeRowsHTML(r) {
     if (!r.inc.length) return '<p class="hint">Money coming in besides your paycheck — side jobs, reimbursements, a sale, a gift. Add it so the cash check can count it.</p>';
-    return r.inc.map(({ it, due, amt, c, status }) => {
-      const [cls, text] = INC_STATUS[status];
+    return `<p class="hint">Counted when it comes before your next payday, <b>${shortDay(r.pay)}</b>. Expected counts in both cases; Maybe only in the best case.</p>` + r.inc.map(({ it, due, key, amt, c, status }) => {
+      const cls = INC_STATUS[status][0], text = INC_STATUS[status][1](r);
       const by = c && !c.skip
         ? (c.by === 'plaid'
           ? `✓ Matched deposit “${esc(c.name)}” ${money(c.amount)} on ${fmtDate(c.date, { month: 'short', day: 'numeric' })}${c.pending ? ' (pending)' : ''} — tap Undo if that was something else`
@@ -771,11 +823,11 @@
       return `<div class="cc-row inc ${status === 'received' ? 'cleared' : status}">
         <div class="cc-row-top">
           <button class="cc-name cc-edit" data-iedit="${it.id}">${esc(it.name)}<span class="cc-type ${it.sure ? 'sure' : 'maybe'}">${it.sure ? 'Expected' : 'Maybe'}</span><span class="cc-type">${it.when === 'once' ? 'One time' : 'Monthly'}</span></button>
-          <div class="money-input sm plus"><input data-iamt="${it.id}" inputmode="decimal" placeholder="0.00" value="${amt.value ? amt.value.toFixed(2) : ''}" aria-label="${esc(it.name)} amount this cycle"/></div>
+          <div class="money-input sm plus"><input data-iamt="${it.id}" data-key="${key}" inputmode="decimal" placeholder="0.00" value="${amt.value ? amt.value.toFixed(2) : ''}" aria-label="${esc(it.name)} amount${due ? ` on ${shortDay(due)}` : ''}"/></div>
         </div>
         <div class="cc-row-sub"><span>${due ? `Expected ${shortDay(due)}` : 'No date set'}</span><span class="cc-status ${cls}">${text}</span></div>
         ${by ? `<div class="cc-by">${by}</div>` : ''}
-        <button class="cc-clear ${status === 'received' ? 'undo' : ''}" data-clear="${it.id}">${status === 'received' ? 'Undo' : 'Mark received this cycle'}</button>
+        <button class="cc-clear ${status === 'received' ? 'undo' : ''}" data-clear="${it.id}" data-key="${key}">${status === 'received' ? 'Undo' : 'Mark received'}</button>
       </div>`;
     }).join('');
   }
@@ -791,7 +843,7 @@
       <h3>${editing ? 'Edit income' : 'Add income'}</h3>
       <div class="field"><label for="inName">Name</label><input id="inName" value="${esc(it.name)}" placeholder="e.g. Side job, Venmo from roommate, Selling bike" autocomplete="off"/></div>
       <div class="field"><label for="inAmt">Usual amount</label><div class="money-input"><input id="inAmt" inputmode="decimal" placeholder="0.00" value="${it.amount !== '' && it.amount != null ? it.amount : ''}"/></div>
-        <p class="hint">You can change it for the current cycle right on the Cash check screen.</p></div>
+        <p class="hint">If one payment is different, change just that one right on the Cash check screen.</p></div>
       <div class="field"><label>When</label><div class="chips seg" data-seg="when"><button type="button" data-v="monthly" class="${it.when === 'monthly' ? 'active' : ''}">Every month</button><button type="button" data-v="once" class="${it.when === 'once' ? 'active' : ''}">One time</button></div></div>
       <div class="field" id="inDayF"><label for="inDay">Day of the month</label><input id="inDay" type="number" inputmode="numeric" min="1" max="31" value="${it.day || 15}"/></div>
       <div class="field" id="inDateF"><label for="inDate">Date</label><input id="inDate" type="date" value="${it.date || ''}"/></div>
@@ -892,10 +944,17 @@
         if (inp.value.trim() && isFinite(v)) cc.amounts[key][inp.dataset.camt] = v; else delete cc.amounts[key][inp.dataset.camt];
         save(); fill(false); render();
       });
-      rowsEl.addEventListener('change', (e) => { if (e.target.closest('[data-camt]')) fill(); });
+      // When you leave an amount box, wait for the tap that moved you away to finish before redrawing the
+      // rows. Redrawing at once would move or replace the button being tapped, and the tap would be lost.
+      rowsEl.addEventListener('change', (e) => {
+        if (!e.target.closest('[data-camt]')) return;
+        setTimeout(() => { // the totals are already up to date; this only refreshes the estimate line
+          if (rowsEl.isConnected && !rowsEl.contains(document.activeElement)) rowsEl.innerHTML = cashRowsHTML(computeCash());
+        }, 400);
+      });
       const toggle = (e) => {
         const b = e.target.closest('[data-clear]'); if (!b) return;
-        const key = cashCycle().key, id = b.dataset.clear;
+        const key = b.dataset.key || cashCycle().key, id = b.dataset.clear; // income rows carry their own key
         const cl = (cc.cleared[key] ||= {}), c = cl[id];
         if (c && !c.skip) { if (c.by === 'plaid') cl[id] = { ...c, skip: true }; else delete cl[id]; } // skip: don't re-match it
         else cl[id] = { by: 'you', date: today() };
@@ -909,12 +968,16 @@
       });
       incEl.addEventListener('input', (e) => {
         const inp = e.target.closest('[data-iamt]'); if (!inp) return;
-        const key = cashCycle().key, v = parseMoney(inp.value);
+        const key = inp.dataset.key, v = parseMoney(inp.value);
         cc.incAmts ||= {}; cc.incAmts[key] ||= {};
         if (inp.value.trim() && isFinite(v)) cc.incAmts[key][inp.dataset.iamt] = Math.max(0, v); else delete cc.incAmts[key][inp.dataset.iamt]; // empty = usual amount
         save(); fill(false); render();
       });
-      incEl.addEventListener('change', (e) => { if (e.target.closest('[data-iamt]')) fill(); });
+      incEl.addEventListener('change', (e) => {
+        const inp = e.target.closest('[data-iamt]'); if (!inp) return;
+        const x = computeCash().inc.find((y) => y.it.id === inp.dataset.iamt);
+        if (x) inp.value = x.amt.value ? x.amt.value.toFixed(2) : ''; // empty goes back to the usual amount
+      });
       $('#ccAddInc', root).onclick = () => incomeSheet();
       fill();
       if (r0.bal?.source !== 'typed') $('#ccBal', root).value = r0.bal ? r0.bal.value.toFixed(2) : '';
@@ -967,10 +1030,9 @@
       const bestRows = r.rows.filter((x) => x.best), worstOnly = r.rows.filter((x) => x.worst && !x.best);
       const incBoth = r.inc.filter((x) => x.worst), incBestOnly = r.inc.filter((x) => x.best && !x.worst);
       const day = (d) => fmtDate(d, { month: 'short', day: 'numeric' });
-      const skipped = [
-        ...r.rows.filter((x) => !x.worst).map((x) => `${esc(x.it.name)} (${x.status === 'cleared' ? 'cleared' : 'after payday'})`),
-        ...r.inc.filter((x) => !x.best).map((x) => `${esc(x.it.name)} (${x.status === 'received' ? 'received' : x.status === 'old' ? 'earlier cycle' : 'after payday'})`),
-      ];
+      const skipped = r.rows.filter((x) => !x.worst).map((x) => `${esc(x.it.name)} (${x.status === 'cleared' ? 'cleared' : 'after payday'})`);
+      const why = { received: 'received · already in checking', old: 'before your last payday', after: `after your ${day(r.pay)} payday` };
+      const incSkipped = r.inc.filter((x) => !x.best).map((x) => li(`${esc(x.it.name)} <small>${x.due ? day(x.due) + ' · ' : ''}${why[x.status] || 'no date'}</small>`, money(x.amt.value), 'skip'));
       m.innerHTML = li('Checking available', money(r.bal.value))
         + bestRows.map((x) => li(`− ${esc(x.it.name)} <small>${day(x.due)}</small>`, money(x.amt.value))).join('')
         + incBoth.map((x) => li(`+ ${esc(x.it.name)} <small>${day(x.due)}</small>`, `<span class="up">+${money(x.amt.value)}</span>`)).join('')
@@ -979,7 +1041,8 @@
         + worstOnly.map((x) => li(`− ${esc(x.it.name)} <small>paper check</small>`, money(x.amt.value))).join('')
         + incBestOnly.map((x) => li(`− ${esc(x.it.name)} <small>not certain</small>`, money(x.amt.value))).join('')
         + li('= Worst case', `${r.worst.left < 0 ? '−' : ''}${money(Math.abs(r.worst.left))}`, `total ${r.worst.left < 0 ? 'down' : 'up'}`)
-        + (skipped.length ? `<div class="cc-skip">Not counted: ${skipped.join(', ')}</div>` : '');
+        + (incSkipped.length ? `<div class="cc-skip-h">Income not counted</div>${incSkipped.join('')}` : '')
+        + (skipped.length ? `<div class="cc-skip">Bills not counted: ${skipped.join(', ')}</div>` : '');
     }
 
     const tx = $('#ccTx', root);
