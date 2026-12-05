@@ -1,9 +1,9 @@
 # Working notes: where we are
 
 Last updated: Dec 5, 2026. **PR #17 is merged and live.**
-In progress: **fix for Additional income in the cash check** (pushed to the dev branch, PR not opened yet). The user reported that adding income didn't change worst/best case or "How it adds up".
+In progress: **fix for Additional income in the cash check**, **PR #18 is open** and waiting for the user to merge it. The user reported that adding income didn't change worst/best case or "How it adds up".
 Cause: monthly income dates were placed in the bill cycle (e.g. Nov 15 instead of the upcoming Dec 15), so they were treated as already passed and left out of the worst case. Income after payday was silently skipped.
-Next step: ask the user whether to open the PR. Also ask whether income arriving *after* payday should count (right now it's listed as "not counted" with the reason).
+Next step: when the user says they merged it, follow step 4 below. Still open: whether income arriving *after* payday should count (right now it's listed as "not counted" with the reason).
 
 ## The project
 - **Net Worth** is a personal-finance PWA. The user runs it from their iPhone home screen. They aren't technical, so explain things in plain language with short steps.
