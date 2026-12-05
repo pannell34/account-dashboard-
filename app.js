@@ -76,6 +76,7 @@
   /** Compact signed amount with no cents, for tight spots like folded headers: +$967, −$1.2K. */
   const signedTiny = (v) => (state.settings.hide ? '••••' : (v >= 0 ? '+' : '−') + (Math.abs(v) < 1000 ? '$' + Math.round(Math.abs(v)) : compact.format(Math.abs(v))));
   const signedShort = (v) => (state.settings.hide ? '••••' : (v >= 0 ? '+' : '−') + compact.format(Math.abs(v)));
+  const signedMoney = (v) => `${v < 0 ? '−' : ''}${money(Math.abs(v))}`;
   const signed = (v) => (state.settings.hide ? '••••' : (v >= 0 ? '+' : '−') + currency.format(Math.abs(v)));
   const pct = (v) => (isFinite(v) ? (v >= 0 ? '+' : '−') + Math.abs(v * 100).toFixed(2) + '%' : '—');
   const initials = (name) => (name || '?').trim().split(/\s+/).slice(0, 2).map((w) => w[0]).join('').toUpperCase();
@@ -526,8 +527,11 @@
         cleared: {},        // { [cycle]: { [itemId]: { by: 'you' | 'plaid', date, name, amount, pending, skip } } }
         lastPay: {},        // { [itemId]: { amount, date, name } } latest matching payment seen in checking
         txAt: 0,
+        extras: [],         // one-off or monthly bills and income on top of the regular bills
+        v: 3,
       };
     }
+    migrateCash(state.cash);
     return state.cash;
   }
 
@@ -586,103 +590,125 @@
     return { value: 0, kind: 'missing', label: "Enter this month's amount from Wallet" };
   }
 
-  // ---- Additional income works on real dates, not the bill cycle: money that has already come in is
-  // part of the checking balance, so what matters is what still arrives before payday.
-  /** Payday before the next one (the start of the current pay period). */
-  const lastPayday = (pay) => addDays(pay, -(ccSettings().paycheck.every || 14));
-  /** The date an income item is expected: one-time = its date. Monthly = the next one coming up (today
-   *  or later) if it lands before payday, else one that came due since your last paycheck, else the next. */
-  function incomeDue(it, t = today(), pay = nextPayday(t)) {
-    if (it.when === 'once') return it.date || null;
-    const day = +it.day || 1, d = parseDate(t);
-    let next = dateOf(d.getFullYear(), d.getMonth(), day);
-    if (next < t) next = dateOf(d.getFullYear(), d.getMonth() + 1, day);
-    const n = parseDate(next), prev = dateOf(n.getFullYear(), n.getMonth() - 1, day);
-    if (next < pay) return next;
-    if (prev >= lastPayday(pay) && prev < t) return prev;
-    return next;
-  }
-  /** Where "received" and per-date amounts are kept: one per month for monthly income (the cycle that
-   *  date falls in), one for good for one-time income. */
-  const incKey = (it, due) => (it.when === 'once' || !due ? 'once' : cashCycle(due).key);
-  /** The amount for that date (you can change it on the screen), else its usual amount. */
-  const incomeAmount = (it, key) => { const v = ccSettings().incAmts?.[key]?.[it.id]; return v != null ? v : +it.amount || 0; };
+  // ---- The question this answers: how much has to be in checking at the end of the month to cover the
+  // credit card payment and the bills that come out right after it, counting paychecks that arrive first?
+  // A "month" is the bill window named after the month it starts in (start day 10 by default), so
+  // December = Dec 10 – Jan 9: Allstate Dec 23, Apple Card Dec 30, then Rocket Mortgage Jan 3, checks Jan 5 and 9.
+  // Everything is laid out day by day from today's checking balance, so paychecks are counted on the day
+  // they land, and bills still to come out from the month before are counted too.
 
-  /** Income marks used to be filed under the cycle you were in when you made them. Re-file them by date. */
-  function migrateIncome(cc) {
-    if (cc.incV === 2) return;
-    cc.incAmts ||= {};
-    const cur = cashCycle().key, t = today(), pay = nextPayday(t);
-    for (const it of cc.income || []) {
-      if (it.when === 'once') {
-        for (const store of [cc.cleared, cc.incAmts]) {
-          for (const k of Object.keys(store)) {
-            if (k === 'once' || store[k]?.[it.id] == null) continue;
-            (store.once ||= {})[it.id] ??= store[k][it.id];
-            delete store[k][it.id];
-          }
-        }
-      } else {
-        // An amount typed in on the old screen was meant for the payment coming up, so it moves with it.
-        const v = cc.incAmts[cur]?.[it.id], got = cc.cleared[cur]?.[it.id], key = incKey(it, incomeDue(it, t, pay));
-        if (v != null && key !== cur && !(got && !got.skip) && cc.incAmts[key]?.[it.id] == null) {
-          (cc.incAmts[key] ||= {})[it.id] = v;
-          delete cc.incAmts[cur][it.id];
+  /** Older versions kept "Additional income" on its own; it's now part of Extras (one-off or monthly bills and income). */
+  function migrateCash(cc) {
+    if (cc.v >= 3) return;
+    const amts = cc.incAmts || {};
+    cc.extras ||= [];
+    for (const x of cc.income || []) {
+      const once = x.when === 'once';
+      let amount = +x.amount || 0;
+      if (once) {
+        // an amount typed on the old screen replaces the usual one; "received" marks are kept under 'once'
+        for (const k of Object.keys(amts).sort((a, b) => (a === 'once') - (b === 'once'))) if (amts[k]?.[x.id] != null) amount = amts[k][x.id];
+        for (const k of Object.keys(cc.cleared)) {
+          const c = cc.cleared[k]?.[x.id];
+          if (k !== 'once' && c != null) { (cc.cleared.once ||= {})[x.id] ??= c; delete cc.cleared[k][x.id]; }
         }
       }
+      cc.extras.push({ id: x.id, kind: 'in', name: x.name, amount, when: once ? 'once' : 'monthly', date: once ? x.date : null, day: once ? null : (+x.day || 1), match: x.match || '' });
     }
-    cc.incV = 2;
+    delete cc.income; delete cc.incAmts; delete cc.incV;
+    cc.v = 3;
     save();
   }
 
-  function computeCash() {
-    const cc = ccSettings(), cyc = cashCycle(), pay = nextPayday(), t = today();
-    const cl = cc.cleared[cyc.key] || {};
-    const rows = cc.items.map((it) => {
-      const due = dueDate(cyc, +it.day || 1), amt = itemAmount(it, cyc), c = cl[it.id];
-      const cleared = !!(c && !c.skip);
-      let status, worst = false, best = false;
-      if (cleared) status = 'cleared';
-      else if (it.type === 'check') { status = 'check'; worst = true; }
-      else if (due < pay) { status = due < t ? 'pastdue' : 'due'; worst = best = true; }
-      else status = 'after';
-      return { it, due, amt, c, status, worst, best };
-    });
-    // Additional income: counted when expected before payday and not yet received.
-    // "Maybe" income (and anything past its expected date) only counts in the best case.
-    cc.income ||= [];
-    migrateIncome(cc);
-    const lastPay = lastPayday(pay);
-    const inc = cc.income.map((it) => {
-      const due = incomeDue(it, t, pay), key = incKey(it, due);
-      const c = cc.cleared[key]?.[it.id], got = !!(c && !c.skip), amt = { value: incomeAmount(it, key) };
-      let status, worst = false, best = false;
-      if (got) status = 'received';
-      else if (!due) status = 'after';
-      else if (due < lastPay) status = 'old';
-      else if (due >= pay) status = 'after';
-      else if (due < t) { status = 'late'; best = true; }
-      else { status = it.sure ? 'expected' : 'maybe'; best = true; worst = !!it.sure; }
-      return { it, due, key, amt, c, status, worst, best };
-    });
-    const bal = checkingBalance();
-    const owed = (k) => cents(rows.filter((r) => r[k]).reduce((sum, r) => sum + r.amt.value, 0));
-    const incoming = (k) => cents(inc.filter((r) => r[k]).reduce((sum, r) => sum + r.amt.value, 0));
-    const result = (k) => {
-      if (!bal) return null;
-      const cushion = Math.max(0, +cc.cushion || 0);
-      const left = cents(bal.value - owed(k) + incoming(k));
-      return {
-        left, cushion, owed: owed(k), incoming: incoming(k),
-        transfer: left < 0 ? cents(-left + cushion) : 0,          // what to move in (shortfall + cushion)
-        topUp: left >= 0 && cushion > left ? cents(cushion - left) : 0, // only needed to keep the cushion
-      };
+  const shortD = (d) => fmtDate(d, { month: 'short', day: 'numeric' });
+  /** The month to show first: the one that starts in this calendar month (on Dec 5 that's Dec 10 – Jan 9). */
+  function defaultWin(t = today()) {
+    const d = parseDate(t);
+    return cashCycle(dateOf(d.getFullYear(), d.getMonth(), cashCycle(t).sd));
+  }
+  const winName = (w) => fmtDate(w.start, { month: 'long' });
+  const winRange = (w) => `${shortD(w.start)} – ${shortD(w.end)}`;
+
+  /** Dates for something on a given day of every month, from–to inclusive (the 31st means the last day). */
+  function monthlyDates(day, from, to) {
+    const out = [], f = parseDate(from);
+    for (let i = 0; i < 400; i++) {
+      const d = dateOf(f.getFullYear(), f.getMonth() + i, +day || 1);
+      if (d > to) break;
+      if (d >= from) out.push(d);
+    }
+    return out;
+  }
+  /** Paydays after today, up to and including `to`. */
+  function paydays(to, t = today()) {
+    const out = [], every = ccSettings().paycheck.every || 14;
+    for (let d = nextPayday(t); d <= to; d = addDays(d, every)) out.push(d);
+    return out;
+  }
+  /** Where a paid/received mark is kept: the month window that date falls in (one-time extras: 'once'). */
+  const occKey = (x, date) => (x.when === 'once' ? 'once' : cashCycle(date).key);
+  const markOf = (key, id) => { const c = ccSettings().cleared[key]?.[id]; return c && !c.skip ? c : null; };
+
+  function cashPlan(win = defaultWin()) {
+    const cc = ccSettings(), t = today(), from = cashCycle(t).start, to = win.end, events = [];
+    const checksFrom = cashCycle(addDays(from, -1)).start; // a paper check from last month may not be cashed yet
+    const add = (e) => {
+      e.done = markOf(e.key, e.id);
+      e.late = !e.done && e.date < t;
+      e.when = e.late ? t : e.date;   // a bill that's overdue and hasn't come out is counted today
+      // Income whose date has passed isn't counted: if it came in, it's already in the balance.
+      e.missed = e.late && e.dir > 0;
+      e.counted = !e.done && !e.missed;
+      e.inWin = e.date >= win.start;
+      events.push(e);
     };
-    const missing = rows.filter((x) => x.amt.kind === 'missing' && x.worst).map((x) => x.it.name);
-    return { cc, cyc, pay, lastPay, rows, inc, bal, missing, worst: result('worst'), best: result('best') };
+    for (const it of cc.items) {
+      for (const d of monthlyDates(it.day, it.type === 'check' ? checksFrom : from, to)) add({ src: 'bill', id: it.id, it, date: d, key: cashCycle(d).key, dir: -1, amt: itemAmount(it, cashCycle(d)) });
+    }
+    for (const x of cc.extras) {
+      const dates = x.when === 'once' ? (x.date && x.date >= from && x.date <= to ? [x.date] : []) : monthlyDates(x.day, from, to);
+      for (const d of dates) add({ src: 'extra', id: x.id, it: x, date: d, key: occKey(x, d), dir: x.kind === 'in' ? 1 : -1, amt: { value: +x.amount || 0, kind: 'fixed' } });
+    }
+    for (const d of paydays(to, t)) events.push({ src: 'pay', id: 'pay', date: d, when: d, dir: 1, amt: { value: +cc.paycheck.amount || 0, kind: 'fixed' }, counted: true, inWin: d >= win.start });
+    // by day; money in before money out on the same day
+    const order = (a, b) => (a.when < b.when ? -1 : a.when > b.when ? 1 : (b.dir - a.dir) || (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+    events.sort(order);
+    const counted = events.filter((e) => e.counted);
+    const cushion = Math.max(0, +cc.cushion || 0);
+    // "End of the month" = the credit card payment in this window (else the month's last day)
+    const card = events.find((e) => e.src === 'bill' && e.it.type === 'card' && e.inWin);
+    const endDate = card ? card.date : dateOf(parseDate(win.start).getFullYear(), parseDate(win.start).getMonth(), 31);
+    const T = endDate < t ? t : endDate;
+    const missing = counted.filter((e) => e.src === 'bill' && e.amt.kind === 'missing' && !e.late); // past ones: mark paid instead
+    const plan = { cc, win, t, events, counted, cushion, card, endDate, T, missing, bal: checkingBalance() };
+    if (!plan.bal) return plan;
+
+    let run = cents(plan.bal.value), min = run, minDate = t, shortDate = run < cushion ? t : null, acc = 0, need = 0;
+    for (const e of counted) {
+      run = cents(run + e.dir * e.amt.value); e.bal = run;
+      if (run < min) { min = run; minDate = e.when; }
+      if (shortDate == null && run < cushion) shortDate = e.when;
+      if (e.when >= T) { acc = cents(acc - e.dir * e.amt.value); if (acc > need) need = acc; }
+    }
+    const balBefore = (d) => cents(plan.bal.value + counted.filter((e) => e.when < d).reduce((s, e) => s + e.dir * e.amt.value, 0));
+    const sum = (f) => counted.filter(f).reduce((s, e) => s + e.amt.value, 0);
+    return Object.assign(plan, {
+      start: cents(plan.bal.value), end: run, min, minDate, shortDate,
+      need: cents(need + cushion),     // what has to be in checking on T to get through the window
+      atT: balBefore(T),               // what checking should have on T before that day's money moves
+      winStart: balBefore(win.start),
+      transfer: min < cushion ? cents(cushion - min) : 0,
+      spare: min >= cushion ? cents(min - cushion) : 0,
+      totals: {
+        pay: cents(sum((e) => e.src === 'pay')), payN: counted.filter((e) => e.src === 'pay').length,
+        bills: cents(sum((e) => e.src === 'bill')), billN: counted.filter((e) => e.src === 'bill').length,
+        xin: cents(sum((e) => e.src === 'extra' && e.dir > 0)), xinN: counted.filter((e) => e.src === 'extra' && e.dir > 0).length,
+        xout: cents(sum((e) => e.src === 'extra' && e.dir < 0)), xoutN: counted.filter((e) => e.src === 'extra' && e.dir < 0).length,
+      },
+    });
   }
 
-  // ---- Plaid transactions: auto-clear bills, and estimate the Apple Card payment
+  // ---- Plaid transactions: mark bills paid, and estimate the Apple Card payment
   const matchWords = (it) => String(it.match || '').toLowerCase().split(',').map((w) => w.trim()).filter(Boolean);
   function txMatches(it, tx) {
     if (!(tx.amount > 0)) return false; // money leaving checking only
@@ -692,27 +718,46 @@
   }
   function applyCashTx(txs) {
     const cc = ccSettings(), cyc = cashCycle(), t = today();
-    const cl = (cc.cleared[cyc.key] ||= {});
+    // A payment counts for the bill date it's nearest after (from 10 days early to 25 days late, which
+    // covers a paper check cashed a few weeks on), and each payment is used once. Automatic matches in
+    // this range are worked out again from the transactions each time; your own marks are kept, and a
+    // payment you said was something else (Undo) isn't used again.
+    const txKey = (x) => `${x.date}|${Math.abs(x.amount)}|${x.name}`;
+    const used = new Set();
+    for (const k of Object.keys(cc.cleared)) for (const c of Object.values(cc.cleared[k] || {})) if (c?.skip) used.add(txKey(c));
+    const checksFrom = cashCycle(addDays(cyc.start, -1)).start;
     for (const it of cc.items) {
-      const hits = txs.filter((tx) => txMatches(it, tx)).sort((a, b) => (a.date < b.date ? 1 : -1));
+      const hits = txs.filter((tx) => txMatches(it, tx));
       if (it.type === 'card') {
-        const last = hits.find((h) => !h.pending) || hits[0];
+        const newest = [...hits].sort((a, b) => (a.date < b.date ? 1 : -1));
+        const last = newest.find((h) => !h.pending) || newest[0];
         if (last) cc.lastPay[it.id] = { amount: last.amount, date: last.date, name: last.name };
       }
-      const now = hits.find((h) => h.date >= cyc.start && h.date <= t);
-      if (now && !cl[it.id]) cl[it.id] = { by: 'plaid', date: now.date, name: now.name, amount: now.amount, pending: now.pending };
+      hits.sort((a, b) => (a.date < b.date ? -1 : 1));
+      for (const d of monthlyDates(it.day, it.type === 'check' ? checksFrom : cyc.start, addDays(t, 10))) {
+        const cl = (cc.cleared[cashCycle(d).key] ||= {});
+        if (cl[it.id] && (cl[it.id].by !== 'plaid' || cl[it.id].skip)) continue;
+        delete cl[it.id];
+        const lo = addDays(d, -10), hi = addDays(d, 25);
+        const hit = hits.find((h) => h.date >= lo && h.date <= hi && h.date <= t && !used.has(txKey(h)));
+        if (hit) { used.add(txKey(hit)); cl[it.id] = { by: 'plaid', date: hit.date, name: hit.name, amount: hit.amount, pending: hit.pending }; }
+      }
     }
-    // income: a deposit (money in) whose name has one of the match words, from a week before its date on
-    migrateIncome(cc);
-    const pay = nextPayday(t);
-    for (const it of cc.income || []) {
-      const words = matchWords(it), due = incomeDue(it, t, pay);
-      if (!words.length || !due) continue;
-      const from = addDays(due, -7), icl = (cc.cleared[incKey(it, due)] ||= {});
-      const hit = txs.filter((tx) => tx.amount < 0 && tx.date >= from && tx.date <= t
-        && words.some((w) => `${tx.name} ${tx.merchant_name}`.toLowerCase().includes(w)))
-        .sort((a, b) => (a.date < b.date ? 1 : -1))[0];
-      if (hit && !icl[it.id]) icl[it.id] = { by: 'plaid', date: hit.date, name: hit.name, amount: -hit.amount, pending: hit.pending };
+    // extras: money in (or out) whose name has one of the match words, from a week before its date
+    const soon = addDays(t, 7);
+    for (const x of cc.extras) {
+      const words = matchWords(x);
+      if (!words.length) continue;
+      const dates = x.when === 'once' ? (x.date && x.date <= soon ? [x.date] : []) : monthlyDates(x.day, cyc.start, soon);
+      for (const d of dates) {
+        const xcl = (cc.cleared[occKey(x, d)] ||= {});
+        if (xcl[x.id]) continue;
+        const from = addDays(d, -7);
+        const hit = txs.filter((tx) => (x.kind === 'in' ? tx.amount < 0 : tx.amount > 0) && tx.date >= from && tx.date <= t
+          && words.some((w) => `${tx.name} ${tx.merchant_name}`.toLowerCase().includes(w)))
+          .sort((a, b) => (a.date < b.date ? 1 : -1))[0];
+        if (hit) xcl[x.id] = { by: 'plaid', date: hit.date, name: hit.name, amount: Math.abs(hit.amount), pending: hit.pending };
+      }
     }
   }
   let ccLoading = false;
@@ -736,127 +781,129 @@
     } finally { ccLoading = false; }
   }
 
-  // ---- home card
-  function caseTile(title, x, sub) {
-    const short = x.left < 0;
-    return `<div class="cc-case ${short ? 'short' : 'ok'}">
-      <div class="cc-k">${title}</div>
-      <div class="cc-v">${short ? 'Transfer needed' : 'Left over'}</div>
-      <div class="cc-n">${money(Math.abs(x.left))}</div>
-      ${short && x.cushion ? `<div class="cc-x">With your ${money(x.cushion)} cushion: transfer ${money(x.transfer)}</div>` : ''}
-      ${x.topUp ? `<div class="cc-x">Transfer ${money(x.topUp)} to keep a ${money(x.cushion)} cushion</div>` : ''}
-      <div class="cc-s">${sub}</div>
+  // ---- the answer (home card and full screen)
+  function needLine(p) {
+    const after = p.counted.filter((e) => e.when >= p.T);
+    const outs = after.filter((e) => e.dir < 0).map((e) => esc(e.it.name));
+    const ins = after.filter((e) => e.dir > 0);
+    if (!outs.length) return `Nothing left to pay through ${shortD(p.win.end)}.`;
+    const names = outs.length <= 3 ? outs.join(', ') : `${outs.slice(0, 2).join(', ')} + ${outs.length - 2} more`;
+    const inText = !ins.length ? ''
+      : ins.length === 1 ? ` · counts the ${shortD(ins[0].date)} ${ins[0].src === 'pay' ? 'paycheck' : esc(ins[0].it.name)}`
+      : ` · counts ${ins.length} deposits`;
+    return `${names} through ${shortD(p.win.end)}${inText}`;
+  }
+  function warnHTML(p) {
+    const w = [];
+    for (const e of p.missing) w.push(`⚠︎ Enter ${winName(cashCycle(e.key))}'s ${esc(e.it.name.replace(/ payment$/i, ''))} amount from Wallet — counted as $0 for now`);
+    return w.map((x) => `<div class="cc-warn">${x}</div>`).join('');
+  }
+  function answerHTML(p) {
+    const now = p.T === p.t;
+    const short = p.transfer > 0;
+    const early = short && p.shortDate < p.T;
+    return `<div class="cc-answer ${short ? 'short' : 'ok'}">
+      <div class="cc-k">${winName(p.win)} · ${winRange(p.win)}</div>
+      <div class="cc-v">Need in checking ${now ? 'now' : `by ${shortD(p.T)}`}</div>
+      <div class="cc-n">${money(p.need)}</div>
+      <div class="cc-s">${needLine(p)}${p.cushion ? ` · includes your ${money(p.cushion)} cushion` : ''}</div>
+      <div class="cc-ans-row"><span>${now ? 'Checking now' : `Checking on ${shortD(p.T)} <small>(estimate)</small>`}</span><b>${signedMoney(p.atT)}</b></div>
+      <div class="cc-result ${short ? 'short' : 'ok'}">${short
+        ? `⚠︎ Transfer ${money(p.transfer)} by ${shortD(p.shortDate)}${early ? ' — checking runs low before the end of the month' : ''}`
+        : `✓ Covered · ${money(p.spare)} to spare`}</div>
     </div>`;
   }
-  const caseSub = (r, k) => {
-    const unsure = r.inc.some((x) => x.best && !x.worst);
-    return k === 'worst'
-      ? `Paper checks clear before payday${unsure ? ' · only certain income' : ''}`
-      : `Paper checks clear after payday${unsure ? ' · all expected income' : ''}`;
-  };
   function renderCashMini() {
-    const r = computeCash();
+    const p = cashPlan();
     const box = $('#ccMini');
-    if (!r.bal) {
-      box.innerHTML = '<p class="hint">Pick your checking account or type its balance to see if it covers the bills before payday.</p>';
+    if (!p.bal) {
+      box.innerHTML = '<p class="hint">Pick your checking account or type its balance to see how much you need at the end of the month.</p>';
       $('#sum-cash').textContent = 'Set up';
       return;
     }
-    box.innerHTML = (r.missing.length ? `<div class="cc-warn">⚠︎ ${r.missing.map(esc).join(', ')} not entered yet — counted as $0</div>` : '') + `<div class="cc-cases">
-        ${caseTile('Worst case', r.worst, caseSub(r, 'worst'))}
-        ${caseTile('Best case', r.best, caseSub(r, 'best'))}
-      </div>
-      <p class="cc-meta">Checking ${money(r.bal.value)} · next payday ${shortDay(r.pay)}</p>`;
-    if (r.missing.length) { $('#sum-cash').textContent = 'Enter Apple Card amount'.replace('Apple Card', r.missing.length === 1 ? r.missing[0].replace(/ payment$/i, '') : 'bill'); return; }
-    $('#sum-cash').textContent = r.worst.left < 0 ? `Worst case: short ${money(-r.worst.left)}` : `Left over ${money(r.worst.left)}`;
+    box.innerHTML = warnHTML(p) + answerHTML(p);
+    const m = fmtDate(p.win.start, { month: 'short' });
+    $('#sum-cash').textContent = p.missing.length ? `${m}: enter ${p.missing[0].it.name.replace(/ payment$/i, '')} amount`
+      : p.transfer ? `${m}: transfer ${money(p.transfer)}` : `${m}: covered`;
   }
 
   // ---- the full screen
-  const STATUS = {
-    cleared: ['ok', 'Cleared this cycle'],
-    due: ['due', 'Counted · due before payday'],
-    pastdue: ['warn', 'Counted · due date passed — mark cleared if it already came out'],
-    after: ['muted', 'Not counted · due after payday'],
-    check: ['check', 'Worst case only · clears when deposited'],
-  };
-  function cashRowsHTML(r) {
-    return r.rows.map(({ it, due, amt, c, status }) => {
-      const [cls, text] = STATUS[status];
-      const by = c && !c.skip
-        ? (c.by === 'plaid'
-          ? `✓ Matched “${esc(c.name)}” ${money(c.amount)} on ${fmtDate(c.date, { month: 'short', day: 'numeric' })}${c.pending ? ' (pending)' : ''} — tap Undo if that was a different payment`
-          : '✓ You marked this cleared')
-        : '';
-      const amountCell = it.type === 'card'
-        ? `<div class="money-input sm"><input data-camt="${it.id}" inputmode="decimal" placeholder="0.00" value="${amt.kind === 'entered' ? amt.value.toFixed(2) : ''}" aria-label="${esc(it.name)} amount"/></div>`
-        : `<div class="cc-amt">${money(amt.value)}</div>`;
-      return `<div class="cc-row ${status}">
-        <div class="cc-row-top">
-          <div class="cc-name">${esc(it.name)}<span class="cc-type ${it.type}">${CC_TYPES[it.type] || ''}</span></div>
-          ${amountCell}
-        </div>
-        ${it.type === 'card' && amt.kind !== 'entered' ? `<div class="cc-est ${amt.kind}">${esc(amt.label)}${amt.kind === 'estimate' ? ` · using ${money(amt.value)}` : ''}</div>` : ''}
-        <div class="cc-row-sub"><span>${it.type === 'check' ? 'Usually clears' : 'Due'} ${shortDay(due)}</span><span class="cc-status ${cls}">${text}</span></div>
-        ${by ? `<div class="cc-by">${by}</div>` : ''}
-        <button class="cc-clear ${status === 'cleared' ? 'undo' : ''}" data-clear="${it.id}">${status === 'cleared' ? 'Undo' : 'Mark cleared this cycle'}</button>
-      </div>`;
-    }).join('');
+  let ccView = null; // start date of the month on screen; resets when the app restarts
+  function rowHTML(e) {
+    const d = parseDate(e.date);
+    const isPay = e.src === 'pay', isCard = e.src === 'bill' && e.it.type === 'card', inc = e.dir > 0;
+    const name = isPay ? 'Paycheck' : esc(e.it.name);
+    const chip = isPay ? '' : e.src === 'extra'
+      ? `<span class="cc-type extra ${inc ? 'in' : 'out'}">Extra ${inc ? 'income' : 'bill'}</span>`
+      : `<span class="cc-type ${e.it.type}">${CC_TYPES[e.it.type] || ''}</span>`;
+    const amount = isCard && !e.done
+      ? `<div class="money-input sm"><input data-camt="${e.id}" data-key="${e.key}" inputmode="decimal" placeholder="0.00" value="${e.amt.kind === 'entered' ? e.amt.value.toFixed(2) : ''}" aria-label="${name} amount for ${winName(cashCycle(e.key))}"/></div>`
+      : `<div class="cc-amt ${inc ? 'up' : ''}">${inc ? '+' : '−'}${money(e.amt.value)}</div>`;
+    const by = e.done
+      ? (e.done.by === 'plaid'
+        ? `✓ Matched “${esc(e.done.name)}” ${money(e.done.amount)} on ${shortD(e.done.date)}${e.done.pending ? ' (pending)' : ''} — tap Undo if that was something else`
+        : `✓ You marked this ${inc ? 'received' : 'paid'}`)
+      : '';
+    const status = e.done ? `<span class="cc-status ok">${inc ? 'Received' : 'Paid'} · not counted</span>`
+      : e.missed ? '<span class="cc-status">Date passed · not counted — if it came in, it’s already in your balance</span>'
+      : e.late && e.it.type === 'check' ? '<span class="cc-status warn">Not cashed yet · counted today — mark paid once it is</span>'
+      : e.late ? '<span class="cc-status warn">Date passed · counted today — mark paid if it already came out</span>'
+      : e.src === 'bill' && e.it.type === 'check' ? '<span class="cc-status check">Counted on this date · mark paid once it’s cashed</span>'
+      : isPay ? `<span class="cc-status">${fmtDate(e.date, { weekday: 'long' })}</span>` : '';
+    return `<div class="cc-row ${isPay ? 'pay' : ''} ${e.done || e.missed ? 'cleared' : ''} ${e.late && !e.missed ? 'late' : ''}">
+      <div class="cc-row-top">
+        <div class="cc-date"><b>${d.getDate()}</b><small>${fmtDate(e.date, { month: 'short' })}</small></div>
+        ${e.src === 'extra' ? `<button class="cc-name cc-edit" data-xedit="${e.id}">${name}${chip}</button>` : `<div class="cc-name">${name}${chip}</div>`}
+        ${amount}
+      </div>
+      ${isCard && !e.done && e.amt.kind !== 'entered' ? `<div class="cc-est ${e.amt.kind}">${esc(e.amt.label)}${e.amt.kind === 'estimate' ? ` · using ${money(e.amt.value)}` : ''}</div>` : ''}
+      <div class="cc-row-sub">${status || '<span></span>'}${e.counted ? `<span class="cc-run">Checking after: <b class="${e.bal < 0 ? 'down' : ''}">${signedMoney(e.bal)}</b></span>` : ''}</div>
+      ${by ? `<div class="cc-by">${by}</div>` : ''}
+      ${isPay || e.missed ? '' : `<button class="cc-clear ${e.done ? 'undo' : ''}" data-clear="${e.id}" data-key="${e.key}">${e.done ? 'Undo' : inc ? 'Mark received' : 'Mark paid'}</button>`}
+    </div>`;
+  }
+  function dayRowsHTML(p) {
+    // before the month starts: what's still to come out, plus anything due from today on that's already
+    // marked paid (so it can be undone). Older paid bills from last month stay out of the way.
+    const before = p.events.filter((e) => !e.inWin && (e.counted || e.date >= p.t));
+    const left = before.filter((e) => e.counted).length;
+    const inWin = p.events.filter((e) => e.inWin);
+    let html = '';
+    if (before.length) {
+      html += `<details class="cc-before" ${before.length <= 3 ? 'open' : ''}><summary><span>Before ${shortD(p.win.start)} · ${left ? `${left} still to come` : 'all done'}</span><span class="cc-run">${shortD(p.win.start)}: <b>${signedMoney(p.winStart)}</b></span></summary>
+        <div class="cc-rows">${before.map(rowHTML).join('')}</div></details>`;
+    }
+    html += inWin.length ? inWin.map(rowHTML).join('') : '<p class="hint">No bills in this month yet. Add them under “Bills & paycheck”.</p>';
+    return html;
   }
 
-  const INC_STATUS = {
-    received: ['ok', () => 'Received — already in your checking balance'],
-    expected: ['due', () => 'Counted in both cases · comes before payday'],
-    maybe: ['check', () => 'Best case only · not guaranteed'],
-    late: ['warn', () => 'Best case only · expected date passed — mark received if it came in'],
-    after: ['muted', (r) => `Not counted · comes after your ${shortDay(r.pay)} payday`],
-    old: ['muted', () => 'Not counted · that date was before your last payday'],
-  };
-  function incomeRowsHTML(r) {
-    if (!r.inc.length) return '<p class="hint">Money coming in besides your paycheck — side jobs, reimbursements, a sale, a gift. Add it so the cash check can count it.</p>';
-    return `<p class="hint">Counted when it comes before your next payday, <b>${shortDay(r.pay)}</b>. Expected counts in both cases; Maybe only in the best case.</p>` + r.inc.map(({ it, due, key, amt, c, status }) => {
-      const cls = INC_STATUS[status][0], text = INC_STATUS[status][1](r);
-      const by = c && !c.skip
-        ? (c.by === 'plaid'
-          ? `✓ Matched deposit “${esc(c.name)}” ${money(c.amount)} on ${fmtDate(c.date, { month: 'short', day: 'numeric' })}${c.pending ? ' (pending)' : ''} — tap Undo if that was something else`
-          : '✓ You marked this received')
-        : '';
-      return `<div class="cc-row inc ${status === 'received' ? 'cleared' : status}">
-        <div class="cc-row-top">
-          <button class="cc-name cc-edit" data-iedit="${it.id}">${esc(it.name)}<span class="cc-type ${it.sure ? 'sure' : 'maybe'}">${it.sure ? 'Expected' : 'Maybe'}</span><span class="cc-type">${it.when === 'once' ? 'One time' : 'Monthly'}</span></button>
-          <div class="money-input sm plus"><input data-iamt="${it.id}" data-key="${key}" inputmode="decimal" placeholder="0.00" value="${amt.value ? amt.value.toFixed(2) : ''}" aria-label="${esc(it.name)} amount${due ? ` on ${shortDay(due)}` : ''}"/></div>
-        </div>
-        <div class="cc-row-sub"><span>${due ? `Expected ${shortDay(due)}` : 'No date set'}</span><span class="cc-status ${cls}">${text}</span></div>
-        ${by ? `<div class="cc-by">${by}</div>` : ''}
-        <button class="cc-clear ${status === 'received' ? 'undo' : ''}" data-clear="${it.id}" data-key="${key}">${status === 'received' ? 'Undo' : 'Mark received'}</button>
-      </div>`;
-    }).join('');
-  }
-
-  /** Add or edit an additional-income item. */
-  function incomeSheet(id) {
+  /** Add or edit an extra: a one-off (or monthly) bill or income that isn't one of the regular bills. */
+  function extraSheet(id, kind = 'out') {
     const cc = ccSettings();
-    cc.income ||= [];
-    const editing = cc.income.find((x) => x.id === id);
-    const it = editing ? { ...editing } : { name: '', amount: '', when: 'monthly', day: 15, date: addDays(today(), 7), sure: true, match: '' };
+    const editing = cc.extras.find((x) => x.id === id);
+    const w = cashCycle(ccView || defaultWin().key), t = today();
+    const it = editing ? { ...editing } : { kind, name: '', amount: '', when: 'once', day: 15, date: w.start > t ? w.start : t, match: '' };
+    const what = () => (pick.kind === 'in' ? 'income' : 'bill');
+    const pick = { kind: it.kind, when: it.when };
     openSheet(`
-      <button class="back-btn" id="inBack">‹ Cash check</button>
-      <h3>${editing ? 'Edit income' : 'Add income'}</h3>
-      <div class="field"><label for="inName">Name</label><input id="inName" value="${esc(it.name)}" placeholder="e.g. Side job, Venmo from roommate, Selling bike" autocomplete="off"/></div>
-      <div class="field"><label for="inAmt">Usual amount</label><div class="money-input"><input id="inAmt" inputmode="decimal" placeholder="0.00" value="${it.amount !== '' && it.amount != null ? it.amount : ''}"/></div>
-        <p class="hint">If one payment is different, change just that one right on the Cash check screen.</p></div>
-      <div class="field"><label>When</label><div class="chips seg" data-seg="when"><button type="button" data-v="monthly" class="${it.when === 'monthly' ? 'active' : ''}">Every month</button><button type="button" data-v="once" class="${it.when === 'once' ? 'active' : ''}">One time</button></div></div>
-      <div class="field" id="inDayF"><label for="inDay">Day of the month</label><input id="inDay" type="number" inputmode="numeric" min="1" max="31" value="${it.day || 15}"/></div>
-      <div class="field" id="inDateF"><label for="inDate">Date</label><input id="inDate" type="date" value="${it.date || ''}"/></div>
-      <div class="field"><label>How sure is it?</label><div class="chips seg" data-seg="sure">
-        <button type="button" data-v="1" class="${it.sure ? 'active' : ''}">Expected<small>Counted in both cases</small></button>
-        <button type="button" data-v="0" class="${!it.sure ? 'active' : ''}">Maybe<small>Best case only</small></button></div></div>
-      <div class="field"><label for="inMatch">Match in checking deposits <span class="muted">(optional)</span></label><input id="inMatch" value="${esc(it.match || '')}" placeholder="e.g. venmo, zelle, acme payroll" autocapitalize="off" autocomplete="off"/>
-        <p class="hint">With Plaid, a deposit whose name has one of these words marks it received. Separate options with commas.</p></div>
-      <button class="primary-btn" id="inSave">${editing ? 'Save changes' : 'Add income'}</button>
-      ${editing ? '<button class="danger-btn" id="inDel">Delete</button>' : ''}
+      <button class="back-btn" id="xBack">‹ Cash check</button>
+      <h3 id="xTitle"></h3>
+      <div class="field"><label>Type</label><div class="chips seg" data-seg="kind"><button type="button" data-v="out" class="${it.kind === 'out' ? 'active' : ''}">Bill (money out)</button><button type="button" data-v="in" class="${it.kind === 'in' ? 'active' : ''}">Income (money in)</button></div></div>
+      <div class="field"><label for="xName">Name</label><input id="xName" value="${esc(it.name)}" placeholder="e.g. Car repair, Venmo from roommate" autocomplete="off"/></div>
+      <div class="field"><label for="xAmt">Amount</label><div class="money-input"><input id="xAmt" inputmode="decimal" placeholder="0.00" value="${it.amount !== '' && it.amount != null ? it.amount : ''}"/></div></div>
+      <div class="field"><label>When</label><div class="chips seg" data-seg="when"><button type="button" data-v="once" class="${it.when === 'once' ? 'active' : ''}">One time</button><button type="button" data-v="monthly" class="${it.when === 'monthly' ? 'active' : ''}">Every month</button></div></div>
+      <div class="field" id="xDateF"><label for="xDate">Date</label><input id="xDate" type="date" value="${it.date || ''}"/></div>
+      <div class="field" id="xDayF"><label for="xDay">Day of the month</label><input id="xDay" type="number" inputmode="numeric" min="1" max="31" value="${it.day || 15}"/></div>
+      <div class="field"><label for="xMatch">Match in checking transactions <span class="muted">(optional)</span></label><input id="xMatch" value="${esc(it.match || '')}" placeholder="e.g. venmo, zelle" autocapitalize="off" autocomplete="off"/>
+        <p class="hint">With Plaid, a transaction whose name has one of these words marks it done. Separate options with commas.</p></div>
+      <button class="primary-btn" id="xSave"></button>
+      ${editing ? '<button class="danger-btn" id="xDel">Delete</button>' : ''}
     `, (root) => {
-      const pick = { when: it.when, sure: it.sure ? '1' : '0' };
-      const sync = () => { $('#inDayF', root).hidden = pick.when !== 'monthly'; $('#inDateF', root).hidden = pick.when !== 'once'; };
+      const sync = () => {
+        $('#xDateF', root).hidden = pick.when !== 'once'; $('#xDayF', root).hidden = pick.when !== 'monthly';
+        $('#xTitle', root).textContent = `${editing ? 'Edit' : 'Add'} extra ${what()}`;
+        $('#xSave', root).textContent = editing ? 'Save changes' : `Add ${what()}`;
+      };
       root.querySelectorAll('[data-seg]').forEach((g) => (g.onclick = (e) => {
         const b = e.target.closest('[data-v]'); if (!b) return;
         pick[g.dataset.seg] = b.dataset.v;
@@ -864,52 +911,56 @@
         sync();
       }));
       sync();
-      $('#inBack', root).onclick = cashSheet;
-      if (!editing) setTimeout(() => $('#inName', root).focus(), 350);
-      $('#inSave', root).onclick = () => {
-        const name = $('#inName', root).value.trim(), amount = parseMoney($('#inAmt', root).value);
-        const day = Math.round(+$('#inDay', root).value), date = $('#inDate', root).value;
+      $('#xBack', root).onclick = () => cashSheet();
+      if (!editing) setTimeout(() => $('#xName', root).focus(), 350);
+      $('#xSave', root).onclick = () => {
+        const name = $('#xName', root).value.trim(), amount = parseMoney($('#xAmt', root).value);
+        const day = Math.round(+$('#xDay', root).value), date = $('#xDate', root).value;
         if (!name) return toast('Give it a name');
         if (!isFinite(amount) || amount <= 0) return toast('Enter the amount');
         if (pick.when === 'monthly' && !(day >= 1 && day <= 31)) return toast('Pick a day from 1 to 31');
         if (pick.when === 'once' && !/^\d{4}-\d{2}-\d{2}$/.test(date)) return toast('Pick the date');
-        const fields = { name, amount, when: pick.when, day: pick.when === 'monthly' ? day : null, date: pick.when === 'once' ? date : null, sure: pick.sure === '1', match: $('#inMatch', root).value.trim() };
-        if (editing) Object.assign(editing, fields); else cc.income.push({ id: uid(), ...fields });
-        save(); render(); cashSheet(); toast(editing ? 'Saved' : 'Income added');
+        const fields = { kind: pick.kind, name, amount, when: pick.when, day: pick.when === 'monthly' ? day : null, date: pick.when === 'once' ? date : null, match: $('#xMatch', root).value.trim() };
+        if (editing) Object.assign(editing, fields); else cc.extras.push({ id: uid(), ...fields });
+        // a one-time extra dated in a later month: show that month
+        if (fields.when === 'once' && date > cashCycle(ccView).end) ccView = cashCycle(date).key;
+        save(); render(); cashSheet(); toast(editing ? 'Saved' : `${what() === 'income' ? 'Income' : 'Bill'} added`);
       };
-      if (editing) $('#inDel', root).onclick = () => {
+      if (editing) $('#xDel', root).onclick = () => {
         if (!confirm(`Delete “${editing.name}”?`)) return;
-        cc.income = cc.income.filter((x) => x !== editing);
+        cc.extras = cc.extras.filter((x) => x !== editing);
         save(); render(); cashSheet();
       };
     });
   }
 
-  function cashSheet() {
+  function cashSheet(view = ccView) {
     const cc = ccSettings();
     checkingAccount();
+    const first = cashCycle().key;
+    ccView = view && view >= first ? cashCycle(view).key : defaultWin().key;
     const assets = state.accounts.filter((a) => !isLiab(a));
     openSheet(`
-      <div class="cc-title"><h3>Monthly Cash Check</h3><button class="chip-btn alt" id="ccEdit">Edit bills</button></div>
-      <p class="hint" id="ccMeta"></p>
+      <div class="cc-title"><h3>Monthly Cash Check</h3><button class="chip-btn alt" id="ccEdit">Bills &amp; paycheck</button></div>
+      <div class="cc-month"><button class="cc-mbtn" id="ccPrev" aria-label="Previous month">‹</button><div class="cc-mname" id="ccMonth"></div><button class="cc-mbtn" id="ccNext" aria-label="Next month">›</button></div>
+      <div id="ccWarn"></div>
+      <div id="ccAnswer"></div>
       <div class="cc-block">
         <div class="field"><label for="ccAcct">Checking account</label>
           <select id="ccAcct">${assets.map((a) => `<option value="${a.id}">${esc(a.name)}${a.plaid?.mask ? ` ••${esc(a.plaid.mask)}` : ''}</option>`).join('')}<option value="none">None — I'll type the balance</option></select></div>
-        <div class="field"><label for="ccBal">Available balance</label>
+        <div class="field"><label for="ccBal">Available balance today</label>
           <div class="money-input"><input id="ccBal" inputmode="decimal" autocomplete="off"/></div>
           <p class="hint" id="ccBalHint"></p></div>
       </div>
-      <div class="cc-cases big" id="ccCases"></div>
-      <h2 class="cc-h">Bills this cycle</h2>
+      <h2 class="cc-h">Day by day</h2>
+      <p class="hint" id="ccDayHint"></p>
       <div class="cc-rows" id="ccRows"></div>
-      <h2 class="cc-h">Additional income</h2>
-      <div class="cc-rows" id="ccInc"></div>
-      <button class="ghost-btn" id="ccAddInc">+ Add income</button>
+      <div class="cc-add"><button class="ghost-btn" data-add="out">+ Extra bill</button><button class="ghost-btn" data-add="in">+ Extra income</button></div>
       <h2 class="cc-h">Transfer</h2>
       <div class="cc-block">
         <div class="field"><label for="ccCushion">Cushion (optional)</label>
           <div class="money-input"><input id="ccCushion" inputmode="decimal" placeholder="0" value="${cc.cushion ? cc.cushion : ''}"/></div>
-          <p class="hint">Extra to keep in checking on top of the bills. It's added to the suggested transfer.</p></div>
+          <p class="hint">The least you want checking to ever drop to. It's added to what you need.</p></div>
         <div class="field"><label for="ccFrom">Transfer from</label><select id="ccFrom"></select></div>
         <div class="cc-after" id="ccAfter"></div>
       </div>
@@ -917,9 +968,11 @@
       <div class="cc-math" id="ccMath"></div>
       <p class="hint" id="ccTx"></p>
     `, (root) => {
-      const r0 = computeCash();
+      const r0 = cashPlan(cashCycle(ccView));
       $('#ccAcct', root).value = cc.checkingId === 'none' || !checkingAccount() ? 'none' : cc.checkingId;
       const fill = (rows = true) => updateCash(root, rows);
+      $('#ccPrev', root).onclick = () => { const p = cashCycle(addDays(ccView, -1)).key; if (p >= cashCycle().key) { ccView = p; fill(); } };
+      $('#ccNext', root).onclick = () => { ccView = cashCycle(addDays(cashCycle(ccView).end, 1)).key; fill(); };
       $('#ccAcct', root).onchange = (e) => {
         cc.checkingId = e.target.value; cc.balance = null; save();
         fill(); render();
@@ -936,49 +989,30 @@
       };
       $('#ccFrom', root).onchange = (e) => { cc.fromId = e.target.value; save(); fill(false); };
       $('#ccEdit', root).onclick = cashEditSheet;
+      root.querySelectorAll('[data-add]').forEach((b) => (b.onclick = () => extraSheet(null, b.dataset.add)));
       const rowsEl = $('#ccRows', root);
       rowsEl.addEventListener('input', (e) => {
         const inp = e.target.closest('[data-camt]'); if (!inp) return;
-        const key = cashCycle().key, v = parseMoney(inp.value);
+        const key = inp.dataset.key, v = parseMoney(inp.value);
         cc.amounts[key] ||= {};
         if (inp.value.trim() && isFinite(v)) cc.amounts[key][inp.dataset.camt] = v; else delete cc.amounts[key][inp.dataset.camt];
         save(); fill(false); render();
       });
-      // When you leave an amount box, wait for the tap that moved you away to finish before redrawing the
+      // When you leave the amount box, wait for the tap that moved you away to finish before redrawing the
       // rows. Redrawing at once would move or replace the button being tapped, and the tap would be lost.
       rowsEl.addEventListener('change', (e) => {
         if (!e.target.closest('[data-camt]')) return;
-        setTimeout(() => { // the totals are already up to date; this only refreshes the estimate line
-          if (rowsEl.isConnected && !rowsEl.contains(document.activeElement)) rowsEl.innerHTML = cashRowsHTML(computeCash());
-        }, 400);
+        setTimeout(() => { if (rowsEl.isConnected && !rowsEl.contains(document.activeElement)) fill(); }, 400);
       });
-      const toggle = (e) => {
+      rowsEl.addEventListener('click', (e) => {
+        const ed = e.target.closest('[data-xedit]'); if (ed) return extraSheet(ed.dataset.xedit);
         const b = e.target.closest('[data-clear]'); if (!b) return;
-        const key = b.dataset.key || cashCycle().key, id = b.dataset.clear; // income rows carry their own key
+        const key = b.dataset.key, id = b.dataset.clear;
         const cl = (cc.cleared[key] ||= {}), c = cl[id];
         if (c && !c.skip) { if (c.by === 'plaid') cl[id] = { ...c, skip: true }; else delete cl[id]; } // skip: don't re-match it
         else cl[id] = { by: 'you', date: today() };
         save(); fill(); render();
-      };
-      rowsEl.addEventListener('click', toggle);
-      const incEl = $('#ccInc', root);
-      incEl.addEventListener('click', (e) => {
-        const ed = e.target.closest('[data-iedit]'); if (ed) return incomeSheet(ed.dataset.iedit);
-        toggle(e);
       });
-      incEl.addEventListener('input', (e) => {
-        const inp = e.target.closest('[data-iamt]'); if (!inp) return;
-        const key = inp.dataset.key, v = parseMoney(inp.value);
-        cc.incAmts ||= {}; cc.incAmts[key] ||= {};
-        if (inp.value.trim() && isFinite(v)) cc.incAmts[key][inp.dataset.iamt] = Math.max(0, v); else delete cc.incAmts[key][inp.dataset.iamt]; // empty = usual amount
-        save(); fill(false); render();
-      });
-      incEl.addEventListener('change', (e) => {
-        const inp = e.target.closest('[data-iamt]'); if (!inp) return;
-        const x = computeCash().inc.find((y) => y.it.id === inp.dataset.iamt);
-        if (x) inp.value = x.amt.value ? x.amt.value.toFixed(2) : ''; // empty goes back to the usual amount
-      });
-      $('#ccAddInc', root).onclick = () => incomeSheet();
       fill();
       if (r0.bal?.source !== 'typed') $('#ccBal', root).value = r0.bal ? r0.bal.value.toFixed(2) : '';
       refreshCashTx().then((x) => { if (x === 'ok' || x === 'error') { fill(); render(); } });
@@ -986,22 +1020,23 @@
   }
 
   function updateCash(root, rows = true) {
-    const r = computeCash(), cc = r.cc;
-    $('#ccMeta', root).innerHTML = `Cycle ${fmtDate(r.cyc.start, { month: 'short', day: 'numeric' })} – ${fmtDate(r.cyc.end, { month: 'short', day: 'numeric' })} · next payday <b>${shortDay(r.pay)}</b> (+${money(cc.paycheck.amount)})`;
+    const cc = ccSettings(), w = cashCycle(ccView), p = cashPlan(w);
+    $('#ccMonth', root).innerHTML = `<b>${winName(w)} ${parseDate(w.start).getFullYear()}</b><small>${winRange(w)}</small>`;
+    $('#ccPrev', root).disabled = cashCycle(addDays(w.start, -1)).key < cashCycle().key;
     const balEl = $('#ccBal', root);
-    if (document.activeElement !== balEl && r.bal) balEl.value = r.bal.value.toFixed(2);
+    if (document.activeElement !== balEl && p.bal) balEl.value = p.bal.value.toFixed(2);
     const a = checkingAccount();
-    $('#ccBalHint', root).innerHTML = !r.bal ? 'Type your checking available balance.'
-      : r.bal.source === 'typed' ? (a ? `Typed in for today. <button class="link-inline" id="ccUseSync">Use ${esc(a.name)}'s synced balance</button>` : 'Typed in.')
-      : r.bal.source === 'plaid' ? `Available balance from Plaid · updated ${ago(a.plaid.syncedAt || state.plaid.lastSync)}`
+    $('#ccBalHint', root).innerHTML = !p.bal ? 'Type your checking available balance.'
+      : p.bal.source === 'typed' ? (a ? `Typed in for today. <button class="link-inline" id="ccUseSync">Use ${esc(a.name)}'s synced balance</button>` : 'Typed in.')
+      : p.bal.source === 'plaid' ? `Available balance from Plaid · updated ${ago(a.plaid.syncedAt || state.plaid.lastSync)}`
       : `Latest balance saved for ${esc(a.name)}`;
     const useSync = $('#ccUseSync', root);
     if (useSync) useSync.onclick = () => { cc.balance = null; save(); updateCash(root); render(); };
 
-    $('#ccCases', root).innerHTML = (r.missing.length ? `<div class="cc-warn wide">⚠︎ ${r.missing.map(esc).join(', ')} not entered yet — counted as $0. Enter it below.</div>` : '') + (r.bal
-      ? caseTile('Worst case', r.worst, caseSub(r, 'worst')) + caseTile('Best case', r.best, caseSub(r, 'best'))
-      : '<p class="hint">Enter a balance to see the result.</p>');
-    if (rows) { $('#ccRows', root).innerHTML = cashRowsHTML(r); $('#ccInc', root).innerHTML = incomeRowsHTML(r); }
+    $('#ccWarn', root).innerHTML = warnHTML(p);
+    $('#ccAnswer', root).innerHTML = p.bal ? answerHTML(p) : '<p class="hint">Enter a balance to see the answer.</p>';
+    $('#ccDayHint', root).innerHTML = `Starts from checking today and counts each paycheck (${money(cc.paycheck.amount)}, next ${shortDay(nextPayday())}) on the day it lands. Mark things paid once they've come out.`;
+    if (rows) $('#ccRows', root).innerHTML = p.bal ? dayRowsHTML(p) : '';
 
     // transfer source
     const from = $('#ccFrom', root);
@@ -1013,43 +1048,39 @@
     if (cc.fromId) from.value = cc.fromId;
     const src = others.find((x) => x.id === cc.fromId);
     const after = $('#ccAfter', root);
-    if (!r.bal || !src) after.innerHTML = '';
+    if (!p.bal) after.innerHTML = '';
     else {
-      const sb = latest(src)?.balance ?? 0;
-      const line = (label, amt) => amt > 0
-        ? `<div class="cc-after-row"><span>${label}: move <b>${money(amt)}</b></span><span>${esc(src.name)} ${money(sb)} → <b>${money(sb - amt)}</b></span></div>` : '';
-      const w = r.worst.transfer || r.worst.topUp, b = r.best.transfer || r.best.topUp;
-      after.innerHTML = (line('Worst case', w) + line('Best case', b)) || `<div class="cc-after-row ok">No transfer needed in either case. ${esc(src.name)} stays at ${money(sb)}.</div>`;
+      const sb = src ? latest(src)?.balance ?? 0 : 0;
+      after.innerHTML = p.transfer > 0
+        ? `<div class="cc-after-row"><span>Move <b>${money(p.transfer)}</b> by ${shortD(p.shortDate)}</span>${src ? `<span>${esc(src.name)} ${money(sb)} → <b>${money(sb - p.transfer)}</b></span>` : ''}</div>`
+        : `<div class="cc-after-row ok">No transfer needed for ${winName(w)}.${src ? ` ${esc(src.name)} stays at ${money(sb)}.` : ''}</div>`;
     }
 
-    // the math, line by line
+    // the math
     const m = $('#ccMath', root);
-    if (!r.bal) m.innerHTML = '';
+    if (!p.bal) m.innerHTML = '';
     else {
       const li = (label, v, cls = '') => `<div class="cc-line ${cls}"><span>${label}</span><span>${v}</span></div>`;
-      const bestRows = r.rows.filter((x) => x.best), worstOnly = r.rows.filter((x) => x.worst && !x.best);
-      const incBoth = r.inc.filter((x) => x.worst), incBestOnly = r.inc.filter((x) => x.best && !x.worst);
-      const day = (d) => fmtDate(d, { month: 'short', day: 'numeric' });
-      const skipped = r.rows.filter((x) => !x.worst).map((x) => `${esc(x.it.name)} (${x.status === 'cleared' ? 'cleared' : 'after payday'})`);
-      const why = { received: 'received · already in checking', old: 'before your last payday', after: `after your ${day(r.pay)} payday` };
-      const incSkipped = r.inc.filter((x) => !x.best).map((x) => li(`${esc(x.it.name)} <small>${x.due ? day(x.due) + ' · ' : ''}${why[x.status] || 'no date'}</small>`, money(x.amt.value), 'skip'));
-      m.innerHTML = li('Checking available', money(r.bal.value))
-        + bestRows.map((x) => li(`− ${esc(x.it.name)} <small>${day(x.due)}</small>`, money(x.amt.value))).join('')
-        + incBoth.map((x) => li(`+ ${esc(x.it.name)} <small>${day(x.due)}</small>`, `<span class="up">+${money(x.amt.value)}</span>`)).join('')
-        + incBestOnly.map((x) => li(`+ ${esc(x.it.name)} <small>best case only</small>`, `<span class="up">+${money(x.amt.value)}</span>`)).join('')
-        + li('= Best case', `${r.best.left < 0 ? '−' : ''}${money(Math.abs(r.best.left))}`, `total ${r.best.left < 0 ? 'down' : 'up'}`)
-        + worstOnly.map((x) => li(`− ${esc(x.it.name)} <small>paper check</small>`, money(x.amt.value))).join('')
-        + incBestOnly.map((x) => li(`− ${esc(x.it.name)} <small>not certain</small>`, money(x.amt.value))).join('')
-        + li('= Worst case', `${r.worst.left < 0 ? '−' : ''}${money(Math.abs(r.worst.left))}`, `total ${r.worst.left < 0 ? 'down' : 'up'}`)
-        + (incSkipped.length ? `<div class="cc-skip-h">Income not counted</div>${incSkipped.join('')}` : '')
-        + (skipped.length ? `<div class="cc-skip">Bills not counted: ${skipped.join(', ')}</div>` : '');
+      const n = (k) => (k ? ` <small>(${k})</small>` : '');
+      const tt = p.totals;
+      const paid = p.events.filter((e) => e.inWin && e.done).map((e) => `${esc(e.it.name)} (${shortD(e.date)})`);
+      m.innerHTML = li('Checking today', money(p.start))
+        + (tt.payN ? li(`+ Paychecks${n(tt.payN)}`, `<span class="up">+${money(tt.pay)}</span>`) : '')
+        + (tt.xinN ? li(`+ Extra income${n(tt.xinN)}`, `<span class="up">+${money(tt.xin)}</span>`) : '')
+        + (tt.billN ? li(`− Bills still to come out${n(tt.billN)}`, `−${money(tt.bills)}`) : '')
+        + (tt.xoutN ? li(`− Extra bills${n(tt.xoutN)}`, `−${money(tt.xout)}`) : '')
+        + li(`= Checking on ${shortD(w.end)} <small>(estimate)</small>`, signedMoney(p.end), `total ${p.end < 0 ? 'down' : 'up'}`)
+        + li(`Lowest point <small>${p.minDate === p.t ? 'today' : shortD(p.minDate)}</small>`, `<span class="${p.min < 0 ? 'down' : ''}">${signedMoney(p.min)}</span>`)
+        + li(`Need in checking ${p.T === p.t ? 'now' : `by ${shortD(p.T)}`}`, money(p.need))
+        + (p.T === p.t ? '' : li(`Checking on ${shortD(p.T)} <small>(estimate)</small>`, signedMoney(p.atT)))
+        + (paid.length ? `<div class="cc-skip">Already paid or received, so not counted: ${paid.join(', ')}</div>` : '');
     }
 
     const tx = $('#ccTx', root);
     tx.textContent = !plaidReady() || !a?.plaid
-      ? 'Tip: link checking with Plaid and bills are marked cleared automatically when the payment posts.'
+      ? 'Tip: link checking with Plaid and bills are marked paid automatically when the payment posts.'
       : cc.txError ? `Couldn't read checking transactions: ${cc.txError}`
-      : cc.txAt ? `Checked ${esc(a.name)} transactions ${ago(cc.txAt)} — matching payments are marked cleared automatically.` : 'Reading checking transactions…';
+      : cc.txAt ? `Checked ${a.name} transactions ${ago(cc.txAt)} — matching payments are marked paid automatically.` : 'Reading checking transactions…';
   }
 
   function cashEditSheet() {
@@ -1078,12 +1109,12 @@
         <div class="field"><label for="ceNext">Next payday</label><input id="ceNext" type="date" value="${nextPayday()}"/></div>
         <div class="field"><label for="ceEvery">How often</label><select id="ceEvery"><option value="14">Every other week</option><option value="7">Every week</option></select></div>
       </div>
-      <h2 class="cc-h">Cycle</h2>
-      <div class="field"><label for="ceStart">New cycle starts on day</label><input id="ceStart" type="number" inputmode="numeric" min="1" max="28" value="${cc.cycleStartDay}"/>
-        <p class="hint">“Cleared this cycle” marks reset on this day each month. With bills on the 23rd, 30th, 3rd, 5th and 9th, the 10th fits.</p></div>
+      <h2 class="cc-h">Month</h2>
+      <div class="field"><label for="ceStart">Each month starts on day</label><input id="ceStart" type="number" inputmode="numeric" min="1" max="28" value="${cc.cycleStartDay}"/>
+        <p class="hint">Right now ${winName(defaultWin())} runs ${winRange(defaultWin())}: the card payment at the end of the month plus the bills right after it. Pick the day after your last early-month bill (bills on the 3rd, 5th and 9th → the 10th).</p></div>
     `, (root) => {
       $('#ceEvery', root).value = String(cc.paycheck.every || 14);
-      $('#ceBack', root).onclick = cashSheet;
+      $('#ceBack', root).onclick = () => cashSheet();
       const list = $('#ceList', root);
       list.addEventListener('input', (e) => {
         const f = e.target.dataset.f; if (!f || f === 'type') return;
@@ -1440,7 +1471,6 @@
   }
 
   // ---- home card
-  const signedMoney = (v) => `${v < 0 ? '−' : ''}${money(Math.abs(v))}`;
   function bizTilesHTML(r, selectable = false) {
     return `<div class="bz-tiles">${r.horizons.map((h) => `
       <${selectable ? 'button' : 'div'} class="bz-tile ${h.value < 0 ? 'neg' : ''} ${selectable && h.months === +r.bz.horizon ? 'active' : ''}" ${selectable ? `data-h="${h.months}"` : ''}>
