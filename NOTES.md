@@ -1,0 +1,50 @@
+# Working notes: where we are
+
+Last updated: Dec 5, 2026. **PR #17 is merged and live.** Nothing is in progress and no work is unfinished.
+Next step: wait for the user's next feature request.
+
+## The project
+- **Net Worth** is a personal-finance PWA. The user runs it from their iPhone home screen. They aren't technical, so explain things in plain language with short steps.
+- Repo: `pannell34/account-dashboard-`. Live site (GitHub Pages, deployed on each push to `main`): https://pannell34.github.io/account-dashboard-/
+- Development branch: `claude/iphone-account-monitor-app-09cezz`. After each merged PR it was reset from `origin/main`.
+- Plain HTML/CSS/JS. There is no build step and no dependencies.
+
+## Files
+| File | What it holds |
+|---|---|
+| `index.html` | App shell, home sections (`[data-fold]`), header buttons (`#btnCash`, `#btnBiz`, ...) |
+| `app.js` (~2,800 lines, one IIFE) | Everything: state (`localStorage` key `networth.v1`), rendering, sheets, charts, Plaid client, cash check, goals, business, Face ID |
+| `styles.css` | Dark, vibrant theme. New CSS is appended at the end. |
+| `celebrate.js` | Four rotating 16-bit celebrations: coins + duck (slot-machine sound), thunder god, rocket, sumo |
+| `sw.js` | Cache-first service worker. **Bump `CACHE` (now `networth-v21`) on every release** or phones keep the old version. |
+| `worker/src/index.js` + `worker/wrangler.toml` | Cloudflare Worker for Plaid: `/ping`, `/link-token`, `/exchange`, `/accounts`, `/transactions`, `/remove`. Access tokens are sealed with AES-GCM. |
+| `.github/workflows/pages.yml` | Deploys the site from `main` |
+| `.github/workflows/deploy-plaid-worker.yml` | Deploys the worker (`PLAID_ENV` = production). Secrets live only in GitHub Secrets. |
+| `README.md` | User-facing feature list. Add a line for every feature. |
+
+### Landmarks in `app.js`
+- Data and helpers: `load`/`save`, `balanceAt` (fills in the first balance for dates before the first entry, so percentages start from the first entry), `netAt`, `netSeries`
+- Charts (hand-made SVG): `areaChart`, `sparkline`, `donut`, `barChart`
+- Home: `render`, `applyFolds` (fold state in `settings.collapsed` as `fold:<key>`), `renderGrowth`, `renderForecast`
+- Sheets: `openSheet(html, onMount)`. The sheet body is reused, so **attach listeners to `.sheet-body` or inner elements, not to the root** (otherwise they stack up).
+- Cash check: `ccSettings`, `nextPayday`, `cashCycle`, `checkingAccount` (skips business accounts), `computeCash`, `applyCashTx` (Plaid auto-clear and deposit matching), `cashSheet`, `updateCash`, `incomeSheet`
+- Goals (stored as `budget`, shown as "Goals"): `budgetState`, `renderBudget`, `budgetItemSheet`
+- Business: `bizState`, `bizSeason`/`inSeason`/`amountOn`/`avgAmount`, `bizOccurrences`, `bizProject`, `bizSheet` (drop-downs `bsec`, open state in `biz.open`), `updateBiz`, `bizItemSheet`
+- Settings: `settingsSheet` (iOS-style drop-downs `.set-sec`; summary IDs `ssum-*`, separate from the home `sum-*` IDs)
+- Plaid: `loadPlaidLink`, `openLink`, `applyPlaidAccounts`, `plaidSettings`
+- Face ID (WebAuthn passkey): `lock`, `unlock`, `offerFaceId`
+
+## Features shipped (PRs #1–#17, all merged)
+Accounts with graphs; liabilities; drag to reorder; collapsible groups; Face ID lock; Plaid (real accounts are connected, including Robinhood); swipe down to close sheets; celebrations; chart toggle (Net worth/Assets/Liabilities); Growth section; tap-through lists; Growth estimator (1–30 years); reorganized Settings with drop-downs; collapsible home sections; Settings → Home screen show/hide switches; **Monthly Cash Check** (Plaid available balance; Apple Card estimate labeled "Estimate - update from Wallet"; auto-clear by name for Rocket Mortgage/Allstate and by amount for paper checks; biweekly paycheck; worst/best case; **Additional income** with Expected/Maybe and "Mark received"); **Goals** (short/medium/long term; monthly/yearly/one-time; check off); **Business cash flow** (Huntington business checking; income/expenses; horizons 1M–5Y; lowest point; minimum balance; growth; Plaid 90-day averages; **seasonal amounts** with a growing season, default Apr–Oct; collapsible Money in/Money out/Assumptions).
+
+## How each feature goes
+1. Implement, then test with Playwright on an emulated iPhone 14 Pro (`devices['iPhone 14 Pro']`, fixed clock with `page.clock.install`, local server `python3 -m http.server 8765` from the repo). Check money math against a separate Python calculation where it matters, and look at screenshots.
+2. Bump `sw.js` CACHE, add a README line, commit (with the attribution lines), and push to the dev branch.
+3. Summarize in plain language, then ask **"Should I open the pull request so you can merge it?"** Only open it after the user says yes. Use `gh api repos/pannell34/account-dashboard-/pulls -X POST -f title=... -f head=claude/iphone-account-monitor-app-09cezz -f base=main -F body=@file --jq .html_url`. GitHub MCP and `gh pr` don't work here; use `gh api` REST only.
+4. When the user says "I merged it", wait for the Pages run (`gh api 'repos/pannell34/account-dashboard-/actions/runs?per_page=1'`) to finish successfully. Then tell them to fully close and reopen the app (twice if needed). This container can't reach github.io, so verify the deploy through the API or the `main` contents instead.
+5. Before the next feature, reset the dev branch from `origin/main`.
+
+## Rules the user cares about
+- Never ask for secrets (Plaid keys, Cloudflare token, APP_TOKEN) in chat. They go only into GitHub Secrets. Remind the user not to screenshot secrets.
+- No model names in commits or PRs.
+- Keep the vibrant 16-bit style for animations. The user likes being shown exact labels and numbers that match their examples.
