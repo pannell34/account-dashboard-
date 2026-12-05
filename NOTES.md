@@ -1,9 +1,9 @@
 # Working notes: where we are
 
 Last updated: Dec 5, 2026. **PRs #18 and #19 are merged and live.**
-In progress: **Monthly Cash Check rebuilt** around the user's stated goal. It's pushed to the dev branch and the PR isn't opened yet.
+In progress: **Monthly Cash Check rebuilt** around the user's stated goal. **PR #20 is open** and waiting for the user to merge it.
 User's goal (their words): "How much do I need at the end of the month in my first financial account to cover my credit card bill and any bills that come out of that account. Sometimes I have additional bills or income." Their choices: December = **card bill + bills right after** (Dec 10 – Jan 9), and **count paychecks**.
-Next step: ask whether to open the PR.
+Next step: when the user says they merged it, follow step 4 below. Then remind them to enter December's Apple Card amount and mark any November bills under "Before Dec 10" paid.
 
 ## The project
 - **Net Worth** is a personal-finance PWA. The user runs it from their iPhone home screen. They aren't technical, so explain things in plain language with short steps.
