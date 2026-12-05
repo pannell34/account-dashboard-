@@ -2,6 +2,8 @@
 
 A dark, colorful app for keeping track of all your accounts (Robinhood, banks, 401k, crypto, credit cards, loans) in one place. It runs as a **Progressive Web App**: you add it to your iPhone home screen, it gets its own **$** icon, and it opens full screen like a native app, even offline.
 
+This repo also holds **Magic Trip**, a Disney vacation cost planner. It's a separate home-screen app; see [Magic Trip](#magic-trip--disney-vacation-planner) below.
+
 ## Features
 - **Net worth hero chart.** A glowing gradient area chart. Drag a finger across it to see the value on any date. Ranges: 1W · 1M · 3M · YTD · 1Y · ALL.
 - **Assets / Liabilities / Top mover** tiles.
@@ -77,8 +79,47 @@ Robinhood has no official public API for personal account data, and unofficial o
 ## Backups
 iOS keeps home-screen app data separate from Safari. Use **Settings (gear) → Back up data** now and then. The file can be saved to Files or iCloud Drive.
 
+## Magic Trip — Disney vacation planner
+
+Magic Trip estimates what a whole Disney vacation costs, for any of the six Disney resorts: **Walt Disney World, Disneyland, Disneyland Paris, Tokyo Disney Resort, Hong Kong Disneyland and Shanghai Disney Resort**. It lives in the `disney/` folder and gets its own castle icon on the home screen.
+
+Disney changes prices by date and demand, so Magic Trip **looks up today's prices on the web for your exact trip, automatically**. The built-in prices are only a fallback, used until live prices are set up or while a search is running.
+
+### What it does
+- **Trip**: where, when, how many nights and who's going (adults, kids and babies, who get in free). A countdown with a 16-bit castle and fireworks, a ticket-stub total with the cost per person, **Where the money goes**, and **Saving for it** (how much to put aside each month). Save several trips, copy one to try a change, and share a summary.
+- **Tickets**: park days, ticket type (for example Park Hopper), kids' prices, **Skip the lines** (Lightning Lane or Premier Access, depending on the resort) and photos.
+- **Travel**: **Drive**: gas, tolls, overnight stops, food on the road and wear on the car. **Fly**: fares for each person, checked bags, parking at your home airport and **Airport to hotel**. **Drive or fly?** shows both side by side.
+- **Hotel**: **pick the exact Disney resort** and room type, or stay **Off property** (budget, mid-range or upscale hotel, or a vacation home) with resort fees, parking and getting to the parks. **Disney hotel or nearby?** compares the two.
+- **Food**: the **Disney Dining Plan** (where one is offered), or **Pay as you go** with the actual Disney restaurants you plan to eat at, plus tax and tips. **Dining plan or pay as you go?** compares the two.
+- Every price can be typed over. The app shows where each number came from: **what you typed**, **today's price** or **built-in estimate**.
+
+### How live prices work
+The app sends your trip details (destination, dates, party size, resort and so on, nothing personal) to your own small server, a free **Cloudflare Worker** in `prices-worker/`. That server asks Claude to search the web for today's Disney prices and sends the results back. Your Anthropic API key stays on the server and never goes on your phone.
+
+- It searches **on its own** when you open the app or change your trip. If you only change one thing, like the resort, it looks up just that part.
+- Prices it found stay good for 12 hours, then it looks again.
+- **Cost:** each search is billed to your Anthropic account. Expect about **$0.30–$1 for a full search**, and less when only one part of the trip changed. To keep this under control there's a limit of **15 automatic searches a day**, which you can change under **Price server settings**. Searches you start with **Check again** don't count toward it. Also set a **monthly spend limit** in the Anthropic Console (**Settings → Limits**).
+- Tap **What it found** to see the websites the prices came from.
+- Magic Trip doesn't work offline. It always loads the newest version.
+
+### Set up live prices
+You'll reuse the Cloudflare keys and access code from the Plaid setup above. You only need one new key.
+
+1. **Get an Anthropic API key.** Sign in at **console.anthropic.com**, add some credit under **Billing**, set a monthly limit under **Settings → Limits**, then go to **API Keys → Create Key** and copy it.
+2. **Add it to GitHub.** In this repo go to **Settings → Secrets and variables → Actions → New repository secret**. Name: `ANTHROPIC_API_KEY`. Value: the key. The server also needs `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID` and `APP_TOKEN`, which you already added for Plaid.
+3. **Deploy.** Go to **Actions → Deploy Magic Trip price server → Run workflow**. When it finishes, your server is at `https://magictrip-prices.<your-subdomain>.workers.dev`, the same subdomain as your Plaid server.
+4. **Connect the app.** In Magic Trip, on the **Trip** tab, tap **Turn on live prices**. Enter the server address and your access code (the same `APP_TOKEN` you use for Net Worth). If Net Worth is set up on the same phone, these may already be filled in. Tap **Save & test**. The first search starts right away and takes 1–2 minutes.
+
+Never paste any of these keys into a chat, and don't take screenshots of them. They belong only in GitHub Secrets. If a key gets out, delete it in the Anthropic Console and make a new one.
+
+### Put Magic Trip on your iPhone
+1. In **Safari**, open **https://pannell34.github.io/account-dashboard-/disney/**
+2. Tap **Share → Add to Home Screen → Add**.
+
 ## Local development
 ```sh
-python3 -m http.server 8000   # then open http://localhost:8000
+python3 -m http.server 8000   # then open http://localhost:8000 (Magic Trip: /disney/)
 ```
 Files: `index.html`, `styles.css`, `app.js` (all logic and hand-built SVG charts, no dependencies), `sw.js` (offline cache), `manifest.webmanifest`, `icons/`.
+
+Magic Trip: `disney/index.html`, `disney/app.js` (logic and screens), `disney/data.js` (built-in prices for all six resorts), `disney/styles.css`, `disney/sw.js` (no cache). Price server: `prices-worker/` (`npm test` runs its tests).
