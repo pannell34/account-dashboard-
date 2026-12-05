@@ -1,9 +1,9 @@
 # Working notes: where we are
 
 Last updated: Dec 5, 2026. **PR #20 (Monthly Cash Check rebuilt) is merged and live.**
-In progress: **the headline is now margin/short at the Apple Card payment** (the user asked for this; they said "the math and the build are good so far"). It's pushed to the dev branch and the PR isn't opened yet.
+In progress: **the headline is now margin/short at the Apple Card payment** (the user asked for this; they said "the math and the build are good so far"). **PR #21 is open** and waiting for the user to merge it.
 User's goal for the cash check (their words): "How much do I need at the end of the month in my first financial account to cover my credit card bill and any bills that come out of that account. Sometimes I have additional bills or income." Their choices: December = **card bill + bills right after** (Dec 10 – Jan 9), and **count paychecks**.
-Next step: ask whether to open the PR.
+Next step: when the user says they merged it, follow step 4 below (fetch `main` on its own first; the dev branch gets deleted on merge).
 Note: GitHub deletes the dev branch after each merge. Always `git fetch origin main` on its own first (a fetch that names the deleted branch fails and leaves `origin/main` stale), then recreate the branch from `origin/main` and push normally.
 
 ## The project
