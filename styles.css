@@ -688,3 +688,11 @@ button.bz-tile.active { border-color: rgba(100,210,255,.6); background: linear-g
 .money-input.plus::before { content: "+$"; left: 10px; color: var(--up); }
 .money-input.plus input { padding-left: 32px; color: var(--up); }
 .cc-row.inc.late .cc-status { color: var(--amber); }
+
+/* business: seasons + drop-down sections */
+.bz-sec-inner { display: flex; flex-direction: column; gap: 10px; padding: 2px 12px 12px; }
+.bz-sec .cc-block { background: none; border: 0; padding: 0; }
+.bz-amt.seasonal { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; font-size: 13px; }
+.bz-amt.seasonal small { font-size: 10.5px; color: var(--muted); font-weight: 600; }
+.bz-season { color: #9be37a; font-weight: 700; }
+#bzSeasonStart, #bzSeasonEnd { width: 100%; padding: 12px 10px; border-radius: 12px; font-size: 15px; background-color: rgba(255,255,255,.06); border: 1px solid var(--border); }
