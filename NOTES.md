@@ -1,9 +1,9 @@
 # Working notes: where we are
 
-Last updated: Dec 5, 2026. **PR #17 is merged and live.**
-In progress: **fix for Additional income in the cash check**, **PR #18 is open** and waiting for the user to merge it. The user reported that adding income didn't change worst/best case or "How it adds up".
-Cause: monthly income dates were placed in the bill cycle (e.g. Nov 15 instead of the upcoming Dec 15), so they were treated as already passed and left out of the worst case. Income after payday was silently skipped.
-Next step: when the user says they merged it, follow step 4 below. Still open: whether income arriving *after* payday should count (right now it's listed as "not counted" with the reason).
+Last updated: Dec 5, 2026. **PR #20 (Monthly Cash Check rebuilt) is merged and live.** Nothing is in progress.
+User's goal for the cash check (their words): "How much do I need at the end of the month in my first financial account to cover my credit card bill and any bills that come out of that account. Sometimes I have additional bills or income." Their choices: December = **card bill + bills right after** (Dec 10 – Jan 9), and **count paychecks**.
+Next step: wait for the user's feedback after they try it on their phone. They were told to enter December's Apple Card amount and mark any November bills under "Before Dec 10" paid.
+Note: GitHub deletes the dev branch after each merge. Recreate it from `origin/main` and push normally (no force push needed).
 
 ## The project
 - **Net Worth** is a personal-finance PWA. The user runs it from their iPhone home screen. They aren't technical, so explain things in plain language with short steps.
@@ -38,8 +38,8 @@ Next step: when the user says they merged it, follow step 4 below. Still open: w
 - Plaid: `loadPlaidLink`, `openLink`, `applyPlaidAccounts`, `plaidSettings`
 - Face ID (WebAuthn passkey): `lock`, `unlock`, `offerFaceId`
 
-## Features shipped (PRs #1–#17, all merged)
-Accounts with graphs; liabilities; drag to reorder; collapsible groups; Face ID lock; Plaid (real accounts are connected, including Robinhood); swipe down to close sheets; celebrations; chart toggle (Net worth/Assets/Liabilities); Growth section; tap-through lists; Growth estimator (1–30 years); reorganized Settings with drop-downs; collapsible home sections; Settings → Home screen show/hide switches; **Monthly Cash Check** (Plaid available balance; Apple Card estimate labeled "Estimate - update from Wallet"; auto-clear by name for Rocket Mortgage/Allstate and by amount for paper checks; biweekly paycheck; worst/best case; **Additional income** with Expected/Maybe and "Mark received"); **Goals** (short/medium/long term; monthly/yearly/one-time; check off); **Business cash flow** (Huntington business checking; income/expenses; horizons 1M–5Y; lowest point; minimum balance; growth; Plaid 90-day averages; **seasonal amounts** with a growing season, default Apr–Oct; collapsible Money in/Money out/Assumptions).
+## Features shipped (PRs #1–#20, all merged)
+Accounts with graphs; liabilities; drag to reorder; collapsible groups; Face ID lock; Plaid (real accounts are connected, including Robinhood); swipe down to close sheets; celebrations; chart toggle (Net worth/Assets/Liabilities); Growth section; tap-through lists; Growth estimator (1–30 years); reorganized Settings with drop-downs; collapsible home sections; Settings → Home screen show/hide switches; **Monthly Cash Check** (Plaid available balance; Apple Card estimate labeled "Estimate - update from Wallet"; auto-clear by name for Rocket Mortgage/Allstate and by amount for paper checks; biweekly paycheck; worst/best case; **Additional income** with Expected/Maybe and "Mark received"); **Goals** (short/medium/long term; monthly/yearly/one-time; check off); **Monthly Cash Check rebuilt** (#18–#20: month windows 10th–9th, need-by-card-date answer, day-by-day with paychecks, Extras); **Business cash flow** (Huntington business checking; income/expenses; horizons 1M–5Y; lowest point; minimum balance; growth; Plaid 90-day averages; **seasonal amounts** with a growing season, default Apr–Oct; collapsible Money in/Money out/Assumptions).
 
 ## How each feature goes
 1. Implement, then test with Playwright on an emulated iPhone 14 Pro (`devices['iPhone 14 Pro']`, fixed clock with `page.clock.install`, local server `python3 -m http.server 8765` from the repo). Check money math against a separate Python calculation where it matters, and look at screenshots.
