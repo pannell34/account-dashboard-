@@ -707,3 +707,41 @@ button.bz-tile.active { border-color: rgba(100,210,255,.6); background: linear-g
 .cc-line.until { font-weight: 700; font-size: 13px; }
 .cc-line.until small { font-weight: 500; }
 .cc-line > span:last-child { white-space: nowrap; }
+
+/* ---- Monthly Cash Check (rebuilt): month switcher, the answer, day-by-day list */
+.cc-month { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 6px; border-radius: 16px; background: rgba(255,255,255,.04); border: 1px solid var(--border); }
+.cc-mbtn { width: 44px; height: 44px; border-radius: 12px; font-size: 26px; line-height: 1; font-weight: 700; background: rgba(255,255,255,.06); border: 1px solid var(--border); color: var(--text); }
+.cc-mbtn:disabled { opacity: .3; }
+.cc-mname { display: flex; flex-direction: column; align-items: center; text-align: center; min-width: 0; }
+.cc-mname b { font-size: 18px; }
+.cc-mname small { font-size: 12px; color: var(--muted); }
+.cc-answer { padding: 14px; border-radius: 18px; border: 1px solid var(--border); background: rgba(255,255,255,.04); }
+.cc-answer.ok { background: linear-gradient(160deg, rgba(0,224,150,.14), rgba(0,212,255,.05)); border-color: rgba(0,224,150,.3); }
+.cc-answer.short { background: linear-gradient(160deg, rgba(255,59,92,.16), rgba(255,77,157,.05)); border-color: rgba(255,77,109,.35); }
+.cc-answer .cc-v { font-size: 14px; color: var(--text); }
+.cc-answer .cc-n { font-size: 32px; color: var(--text); }
+.cc-answer .cc-s { font-size: 12px; }
+.cc-ans-row { display: flex; justify-content: space-between; gap: 10px; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border); font-size: 14px; font-variant-numeric: tabular-nums; }
+.cc-ans-row small { color: var(--muted); }
+.cc-result { margin-top: 8px; font-size: 15px; font-weight: 800; line-height: 1.35; }
+.cc-result.ok { color: var(--up); }
+.cc-result.short { color: var(--down); }
+#ccMini .cc-answer { margin-bottom: 2px; }
+#ccMini .cc-warn, #ccWarn .cc-warn { margin-bottom: 8px; }
+.cc-date { flex: none; width: 40px; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 4px 0; border-radius: 10px; background: rgba(255,255,255,.06); line-height: 1.05; }
+.cc-date b { font-size: 17px; }
+.cc-date small { font-size: 10.5px; font-weight: 700; color: var(--muted); text-transform: uppercase; }
+.cc-row.pay { background: rgba(0,224,150,.06); border-color: rgba(0,224,150,.22); padding: 9px 12px; }
+.cc-row.late { border-color: rgba(255,176,32,.4); }
+.cc-row-sub .cc-status:empty { display: none; }
+.cc-run { margin-left: auto; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.cc-run b { color: var(--text); }
+.cc-run b.down { color: var(--down); }
+.cc-type.extra.in { background: rgba(0,224,150,.15); color: var(--up); }
+.cc-type.extra.out { background: rgba(255,77,109,.14); color: #ff9db0; }
+.cc-before { border-radius: 16px; border: 1px dashed var(--border); padding: 4px 10px 10px; }
+.cc-before summary { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; padding: 8px 2px; font-size: 13px; font-weight: 700; color: var(--muted); cursor: pointer; list-style: none; }
+.cc-before summary::-webkit-details-marker { display: none; }
+.cc-before summary > span:first-child::before { content: '▸ '; }
+.cc-before[open] summary > span:first-child::before { content: '▾ '; }
+.cc-add { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }

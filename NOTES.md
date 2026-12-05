@@ -1,8 +1,9 @@
 # Working notes: where we are
 
-Last updated: Dec 5, 2026. **PR #18 (income on real dates) is merged and live.**
-In progress: **count income that arrives after payday** (the user said yes). **PR #19 is open** and waiting for the user to merge it.
-Next step: when the user says they merged it, follow step 4 below.
+Last updated: Dec 5, 2026. **PRs #18 and #19 are merged and live.**
+In progress: **Monthly Cash Check rebuilt** around the user's stated goal. **PR #20 is open** and waiting for the user to merge it.
+User's goal (their words): "How much do I need at the end of the month in my first financial account to cover my credit card bill and any bills that come out of that account. Sometimes I have additional bills or income." Their choices: December = **card bill + bills right after** (Dec 10 – Jan 9), and **count paychecks**.
+Next step: when the user says they merged it, follow step 4 below. Then remind them to enter December's Apple Card amount and mark any November bills under "Before Dec 10" paid.
 
 ## The project
 - **Net Worth** is a personal-finance PWA. The user runs it from their iPhone home screen. They aren't technical, so explain things in plain language with short steps.
@@ -17,7 +18,7 @@ Next step: when the user says they merged it, follow step 4 below.
 | `app.js` (~2,800 lines, one IIFE) | Everything: state (`localStorage` key `networth.v1`), rendering, sheets, charts, Plaid client, cash check, goals, business, Face ID |
 | `styles.css` | Dark, vibrant theme. New CSS is appended at the end. |
 | `celebrate.js` | Four rotating 16-bit celebrations: coins + duck (slot-machine sound), thunder god, rocket, sumo |
-| `sw.js` | Cache-first service worker. **Bump `CACHE` (now `networth-v23`) on every release** or phones keep the old version. |
+| `sw.js` | Cache-first service worker. **Bump `CACHE` (now `networth-v24`) on every release** or phones keep the old version. |
 | `worker/src/index.js` + `worker/wrangler.toml` | Cloudflare Worker for Plaid: `/ping`, `/link-token`, `/exchange`, `/accounts`, `/transactions`, `/remove`. Access tokens are sealed with AES-GCM. |
 | `.github/workflows/pages.yml` | Deploys the site from `main` |
 | `.github/workflows/deploy-plaid-worker.yml` | Deploys the worker (`PLAID_ENV` = production). Secrets live only in GitHub Secrets. |
@@ -28,10 +29,10 @@ Next step: when the user says they merged it, follow step 4 below.
 - Charts (hand-made SVG): `areaChart`, `sparkline`, `donut`, `barChart`
 - Home: `render`, `applyFolds` (fold state in `settings.collapsed` as `fold:<key>`), `renderGrowth`, `renderForecast`
 - Sheets: `openSheet(html, onMount)`. The sheet body is reused, so **attach listeners to `.sheet-body` or inner elements, not to the root** (otherwise they stack up).
-- Cash check: `ccSettings`, `nextPayday`, `cashCycle`, `checkingAccount` (skips business accounts), `computeCash`, `applyCashTx` (Plaid auto-clear and deposit matching), `cashSheet`, `updateCash`, `incomeSheet`
-  - Bills use the cycle (`cycleStartDay`, default 10). **Income uses real dates instead**: `incomeDue` = the next date if it's before payday, otherwise one since the last payday (`lastPayday`), otherwise the next. Received marks and per-date amounts are stored in `cc.cleared[key]` / `cc.incAmts[key]` with `key = incKey(it, due)` (the cycle that date falls in for monthly income, `'once'` for one-time income). `migrateIncome` (flag `cc.incV = 2`) moved the older data.
-  - Income up to a month ahead counts even after payday (`later`/`laterMaybe` statuses). In `computeCash` results, `later` = that income, `before = left − later`, and `transfer`/`topUp` are based on `before`, so the transfer always covers the bills until payday. The tile warns when `before < 0`.
-  - Amount boxes don't redraw the rows the moment you leave them. Redrawing then would swallow a tap on "Mark cleared/received".
+- Cash check (rebuilt): `ccSettings` (runs `migrateCash`: old `cc.income` → `cc.extras`, `cc.v = 3`), `cashCycle` (a month window, start day `cycleStartDay` = 10), `defaultWin` (the window starting in today's calendar month), `monthlyDates`, `paydays`, **`cashPlan(win)`** (the day-by-day timeline from today's balance: bills from the current window start, plus paper checks from the previous window; extras; paychecks after today; running balance; `need` = what checking needs on the card date `T`; `atT`; `transfer`/`shortDate`; `spare`), `applyCashTx` (Plaid: each payment goes to the bill date in [date−10, date+25], used once. Automatic matches are redone each sync; your own marks and Undo/skip marks are kept), `answerHTML`, `renderCashMini`, `cashSheet(view)` (`ccView` = the month on screen), `updateCash`, `rowHTML`/`dayRowsHTML`, `extraSheet`, `cashEditSheet`.
+  - Marks live in `cc.cleared[key][id]`: `key` = the month window the date falls in, or `'once'` for one-time extras. The card amount for a month is in `cc.amounts[windowKey][id]`.
+  - A bill whose date passed counts today until marked paid. Income whose date passed is **not** counted.
+  - Amount boxes don't redraw the rows the moment you leave them. Redrawing then would swallow a tap on "Mark paid".
 - Goals (stored as `budget`, shown as "Goals"): `budgetState`, `renderBudget`, `budgetItemSheet`
 - Business: `bizState`, `bizSeason`/`inSeason`/`amountOn`/`avgAmount`, `bizOccurrences`, `bizProject`, `bizSheet` (drop-downs `bsec`, open state in `biz.open`), `updateBiz`, `bizItemSheet`
 - Settings: `settingsSheet` (iOS-style drop-downs `.set-sec`; summary IDs `ssum-*`, separate from the home `sum-*` IDs)
