@@ -1247,6 +1247,30 @@
     { months: 60, short: '5Y', label: '5 years' },
   ];
   const bizState = () => (state.biz ||= { accountId: null, balance: null, items: [], minBalance: 0, growthIn: 0, growthOut: 0, horizon: 12, txAvg: null, txAt: 0 });
+  // Seasons: one shared growing season (default April–October). Any item can have a growing-season
+  // amount and an off-season amount; the forecast picks the right one for each date, every year.
+  const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  const bizSeason = () => (bizState().season ||= { start: 4, end: 10 });
+  const inSeason = (d) => {
+    const { start, end } = bizSeason(), m = +d.slice(5, 7);
+    return start <= end ? m >= start && m <= end : m >= start || m <= end;
+  };
+  const seasonMonths = () => { const { start, end } = bizSeason(); return start <= end ? end - start + 1 : 12 - start + 1 + end; };
+  /** "Apr–Oct" for the growing season, "Nov–Mar" for the off-season. */
+  const seasonLabel = (growing) => {
+    const { start, end } = bizSeason();
+    return growing ? `${MONTHS[start - 1]}–${MONTHS[end - 1]}` : `${MONTHS[end % 12]}–${MONTHS[(start + 10) % 12]}`;
+  };
+  /** The amount an item has on a given date. */
+  const amountOn = (it, d) => (it.seasonal ? (inSeason(d) ? +it.seasonAmt || 0 : +it.amount || 0) : +it.amount || 0);
+  /** Average amount per occurrence over a year (seasonal items blend both amounts by month count). */
+  const avgAmount = (it) => {
+    if (!it.seasonal) return +it.amount || 0;
+    const n = seasonMonths();
+    return ((+it.seasonAmt || 0) * n + (+it.amount || 0) * (12 - n)) / 12;
+  };
+  const bizPerMonth = (kind) => bizState().items.filter((x) => x.kind === kind).reduce((sum, x) => sum + avgAmount(x) * (BIZ_PER_MONTH[x.freq] || 0), 0);
+
   const horizonDate = (months) => { const d = parseDate(today()); return dateOf(d.getFullYear(), d.getMonth() + months, d.getDate()); };
 
   function bizAccount() {
@@ -1275,7 +1299,7 @@
   /** Every date an item happens from today through `until` (and its end date, if any). */
   function bizOccurrences(it, until) {
     const out = [], t = today();
-    if (!it.start || !(+it.amount)) return out;
+    if (!it.start || !(+it.amount || (it.seasonal && +it.seasonAmt))) return out;
     const end = it.end && it.end < until ? it.end : until;
     const keep = (d) => { if (d >= t && d <= end) out.push(d); };
     if (it.freq === 'once') { keep(it.start); return out; }
@@ -1305,7 +1329,8 @@
       const g = (it.kind === 'in' ? +bz.growthIn : +bz.growthOut) || 0;
       for (const d of bizOccurrences(it, last)) {
         const yrs = Math.floor((ms(d) - ms(t)) / (365.25 * DAY));     // amounts step up on each anniversary
-        const amt = (+it.amount) * (1 + g / 100) ** yrs;
+        const amt = amountOn(it, d) * (1 + g / 100) ** yrs;
+        if (!amt) continue; // e.g. a client with nothing in the off-season
         events.push({ d, v: it.kind === 'in' ? amt : -amt, it });
       }
     }
@@ -1324,8 +1349,7 @@
       const date = horizonDate(h.months), value = at(date);
       return { ...h, date, value, change: cents(value - bal.value), low: lowest(date) };
     });
-    const perMonth = (kind) => bz.items.filter((x) => x.kind === kind).reduce((sum, x) => sum + (+x.amount || 0) * (BIZ_PER_MONTH[x.freq] || 0), 0);
-    return { bz, bal, events, path, horizons, firstBelow, inPM: perMonth('in'), outPM: perMonth('out') };
+    return { bz, bal, events, path, horizons, firstBelow, inPM: bizPerMonth('in'), outPM: bizPerMonth('out') };
   }
 
   // ---- Plaid: typical money in / out from the business account's recent transactions
@@ -1382,18 +1406,33 @@
   // ---- full screen
   function bizItemRow(it) {
     const next = bizOccurrences(it, horizonDate(60))[0];
-    const pm = (+it.amount || 0) * (BIZ_PER_MONTH[it.freq] || 0);
+    const pm = avgAmount(it) * (BIZ_PER_MONTH[it.freq] || 0);
+    const sign = it.kind === 'in' ? '+' : '−';
+    const amtHTML = it.seasonal
+      ? `<span class="bz-amt seasonal"><span>${sign}${money(+it.seasonAmt || 0)} <small>${seasonLabel(true)}</small></span><span>${sign}${money(+it.amount || 0)} <small>${seasonLabel(false)}</small></span></span>`
+      : `<span class="bz-amt">${sign}${money(+it.amount || 0)}</span>`;
     return `<button class="bz-item ${it.kind}" data-bz="${it.id}">
       <span class="bz-dot"></span>
       <span class="bz-main"><span class="bz-name">${esc(it.name)}</span>
-        <span class="bz-sub">${BIZ_FREQ[it.freq]}${next ? ` · next ${fmtDate(next, { month: 'short', day: 'numeric', year: next.slice(0, 4) !== today().slice(0, 4) ? 'numeric' : undefined })}` : ' · nothing upcoming'}${it.end ? ` · until ${fmtDate(it.end, { month: 'short', year: 'numeric' })}` : ''}${it.freq !== 'once' && it.freq !== 'monthly' ? ` · ≈ ${money(pm)}/mo` : ''}</span></span>
-      <span class="bz-amt">${it.kind === 'in' ? '+' : '−'}${money(+it.amount || 0)}</span>
+        <span class="bz-sub">${it.seasonal ? '<span class="bz-season">Seasonal</span> · ' : ''}${BIZ_FREQ[it.freq]}${next ? ` · next ${fmtDate(next, { month: 'short', day: 'numeric', year: next.slice(0, 4) !== today().slice(0, 4) ? 'numeric' : undefined })}` : ' · nothing upcoming'}${it.end ? ` · until ${fmtDate(it.end, { month: 'short', year: 'numeric' })}` : ''}${it.freq !== 'once' && (it.freq !== 'monthly' || it.seasonal) ? ` · ≈ ${money(pm)}/mo avg` : ''}</span></span>
+      ${amtHTML}
     </button>`;
   }
 
   function bizSheet() {
     const bz = bizState();
     bizAccount();
+    const open = (bz.open ||= { in: true, out: true, assume: false });
+    // a drop-down section (same look as Settings)
+    const bsec = (key, icon, color, title, inner) => `
+      <div class="set-sec bz-sec ${open[key] ? 'open' : ''}" data-bsec="${key}">
+        <button class="set-sec-head" data-bsec-toggle aria-expanded="${!!open[key]}">
+          <span class="set-ic" style="--ic:${color}">${ICONS[icon]}</span>
+          <span class="set-text"><span class="set-title">${title}</span><span class="set-sub" id="bzSum-${key}"></span></span>
+          <span class="set-sec-chev">${ICONS.chev}</span>
+        </button>
+        <div class="set-sec-body"><div class="set-sec-inner bz-sec-inner">${inner}</div></div>
+      </div>`;
     const assets = state.accounts.filter((a) => !isLiab(a));
     openSheet(`
       <div class="cc-title"><h3>Business cash flow</h3></div>
@@ -1409,16 +1448,18 @@
       <div class="fc-chart"><svg id="bzChart" class="chart"></svg></div>
       <div id="bzTiles"></div>
       <div id="bzLow"></div>
-      <h2 class="cc-h">Money in</h2>
-      <div class="bz-list" id="bzIn"></div>
-      <button class="ghost-btn" data-add="in">+ Add income</button>
-      <h2 class="cc-h">Money out</h2>
-      <div class="bz-list" id="bzOut"></div>
-      <button class="ghost-btn" data-add="out">+ Add expense</button>
+      ${bsec('in', 'trend', '#30d158', 'Money in', `<div class="bz-list" id="bzIn"></div><button class="ghost-btn" data-add="in">+ Add income</button>`)}
+      ${bsec('out', 'card', '#ff375f', 'Money out', `<div class="bz-list" id="bzOut"></div><button class="ghost-btn" data-add="out">+ Add expense</button>`)}
       <div class="cc-math" id="bzPM"></div>
       <div id="bzAvg"></div>
-      <h2 class="cc-h">Assumptions</h2>
+      ${bsec('assume', 'gear', '#8e8e93', 'Assumptions', `
       <div class="cc-block">
+        <div class="field"><label>Growing season</label>
+          <div class="ce-grid two">
+            <select id="bzSeasonStart" aria-label="Growing season starts">${MONTHS.map((m, i) => `<option value="${i + 1}">From ${m}</option>`).join('')}</select>
+            <select id="bzSeasonEnd" aria-label="Growing season ends">${MONTHS.map((m, i) => `<option value="${i + 1}">Through ${m}</option>`).join('')}</select>
+          </div>
+          <p class="hint" id="bzSeasonHint"></p></div>
         <div class="field"><label for="bzMin">Minimum balance to keep <span class="muted">(optional)</span></label>
           <div class="money-input"><input id="bzMin" inputmode="decimal" placeholder="0" value="${+bz.minBalance ? bz.minBalance : ''}"/></div>
           <p class="hint">You'll get a warning if the forecast dips below this.</p></div>
@@ -1427,7 +1468,7 @@
           <div class="field"><label for="bzGout">Expense growth / yr</label><input id="bzGout" inputmode="decimal" placeholder="0%" value="${+bz.growthOut ? bz.growthOut : ''}"/></div>
         </div>
         <p class="hint">Amounts step up by these percentages on each anniversary — useful for the 2- and 5-year numbers.</p>
-      </div>
+      </div>`)}
       <p class="hint">An estimate from what you enter — actual timing and amounts will vary.</p>
     `, (root) => {
       $('#bzAcct', root).value = bz.accountId === 'none' || !bizAccount() ? 'none' : bz.accountId;
@@ -1443,8 +1484,23 @@
       };
       const num = (el, key, min = -Infinity) => (el.oninput = (e) => { const v = parseFloat(String(e.target.value).replace(/[^0-9.\-]/g, '')); bz[key] = isFinite(v) ? Math.max(min, v) : 0; save(); fill(); render(); });
       num($('#bzMin', root), 'minBalance', 0); num($('#bzGin', root), 'growthIn'); num($('#bzGout', root), 'growthOut');
+      const ss = $('#bzSeasonStart', root), se = $('#bzSeasonEnd', root);
+      ss.value = String(bizSeason().start); se.value = String(bizSeason().end);
+      const setSeason = () => {
+        const a = +ss.value, b = +se.value;
+        if ((b % 12) + 1 === a) { toast('Leave at least one off-season month'); ss.value = String(bizSeason().start); se.value = String(bizSeason().end); return; }
+        bz.season = { start: a, end: b }; save(); fill(); render();
+      };
+      ss.onchange = setSeason; se.onchange = setSeason;
       // listen on this screen's own content (the sheet container itself is reused by every screen)
       root.querySelector('.sheet-body').addEventListener('click', (e) => {
+        const tg = e.target.closest('[data-bsec-toggle]');
+        if (tg) {
+          const sec = tg.closest('[data-bsec]'), key = sec.dataset.bsec;
+          open[key] = !sec.classList.contains('open');
+          sec.classList.toggle('open', open[key]); tg.setAttribute('aria-expanded', String(open[key]));
+          save(); return;
+        }
         const add = e.target.closest('[data-add]'); if (add) return bizItemSheet(null, add.dataset.add);
         const it = e.target.closest('[data-bz]'); if (it) return bizItemSheet(it.dataset.bz);
         const h = e.target.closest('[data-h]'); if (h) { bz.horizon = +h.dataset.h; save(); fill(); return; }
@@ -1472,6 +1528,12 @@
     const us = $('#bzUseSync', root);
     if (us) us.onclick = () => { bz.balance = null; save(); updateBiz(root); render(); };
 
+    const count = (k) => bz.items.filter((x) => x.kind === k).length;
+    $('#bzSum-in', root).innerHTML = count('in') ? `${count('in')} item${count('in') === 1 ? '' : 's'} · <span class="up">+${money(bizPerMonth('in'))}/mo</span>` : 'Nothing added yet';
+    $('#bzSum-out', root).innerHTML = count('out') ? `${count('out')} item${count('out') === 1 ? '' : 's'} · <span class="down">−${money(bizPerMonth('out'))}/mo</span>` : 'Nothing added yet';
+    const gIn = +bz.growthIn || 0, gOut = +bz.growthOut || 0;
+    $('#bzSum-assume', root).textContent = [`Growing season ${seasonLabel(true)}`, +bz.minBalance ? `min ${money(+bz.minBalance)}` : null, gIn || gOut ? `growth ${gIn}% / ${gOut}%` : null].filter(Boolean).join(' · ');
+    $('#bzSeasonHint', root).textContent = `Growing season ${seasonLabel(true)} (${seasonMonths()} months) · off-season ${seasonLabel(false)} (${12 - seasonMonths()} months). Items set to "Changes by season" use these months every year.`;
     $('#bzIn', root).innerHTML = bz.items.filter((x) => x.kind === 'in').map(bizItemRow).join('') || '<p class="hint">No income yet — e.g. client payments, retainers, sales.</p>';
     $('#bzOut', root).innerHTML = bz.items.filter((x) => x.kind === 'out').map(bizItemRow).join('') || '<p class="hint">No expenses yet — e.g. payroll, rent, software, quarterly taxes.</p>';
 
@@ -1528,15 +1590,28 @@
       <h3>${editing ? 'Edit' : 'Add'} ${it.kind === 'in' ? 'income' : 'expense'}</h3>
       <div class="chips seg" data-seg="kind"><button type="button" data-v="in" class="${it.kind === 'in' ? 'active' : ''}">Money in</button><button type="button" data-v="out" class="${it.kind === 'out' ? 'active' : ''}">Money out</button></div>
       <div class="field"><label for="biName">Name</label><input id="biName" value="${esc(it.name)}" placeholder="${it.kind === 'in' ? 'e.g. Client retainer' : 'e.g. Payroll, Rent, Quarterly taxes'}" autocomplete="off"/></div>
-      <div class="field"><label for="biAmt">Amount</label><div class="money-input"><input id="biAmt" inputmode="decimal" placeholder="0.00" value="${it.amount !== '' && it.amount != null ? it.amount : ''}"/></div></div>
+      <div class="field"><label>Amount</label>
+        <div class="chips seg" data-seg="seasonal"><button type="button" data-v="0" class="${!it.seasonal ? 'active' : ''}">Same all year</button><button type="button" data-v="1" class="${it.seasonal ? 'active' : ''}">Changes by season</button></div></div>
+      <div class="field" id="biAmtF"><label for="biAmt">Amount</label><div class="money-input"><input id="biAmt" inputmode="decimal" placeholder="0.00" value="${!it.seasonal && it.amount !== '' && it.amount != null ? it.amount : ''}"/></div></div>
+      <div class="ce-grid two" id="biSeasonF">
+        <div class="field"><label for="biAmtIn">Growing season <span class="muted">${seasonLabel(true)}</span></label><div class="money-input"><input id="biAmtIn" inputmode="decimal" placeholder="0.00" value="${it.seasonal ? it.seasonAmt ?? '' : ''}"/></div></div>
+        <div class="field"><label for="biAmtOff">Off-season <span class="muted">${seasonLabel(false)}</span></label><div class="money-input"><input id="biAmtOff" inputmode="decimal" placeholder="0.00" value="${it.seasonal ? it.amount ?? '' : ''}"/></div></div>
+      </div>
+      <p class="hint" id="biSeasonHint"></p>
       <div class="field"><label>How often</label><div class="chips bz-freq" data-seg="freq">${Object.entries(BIZ_FREQ).map(([k, v]) => `<button type="button" data-v="${k}" class="${k === it.freq ? 'active' : ''}">${v}</button>`).join('')}</div></div>
       <div class="field"><label for="biStart" id="biStartLbl">${it.freq === 'once' ? 'Date' : 'Next date'}</label><input id="biStart" type="date" value="${it.start || ''}"/></div>
       <div class="field" id="biEndF"><label for="biEnd">Ends <span class="muted">(optional)</span></label><input id="biEnd" type="date" value="${it.end || ''}"/><p class="hint">Leave empty if it keeps going.</p></div>
       <button class="primary-btn" id="biSave">${editing ? 'Save changes' : 'Add'}</button>
       ${editing ? '<button class="danger-btn" id="biDel">Delete</button>' : ''}
     `, (root) => {
-      const pick = { kind: it.kind, freq: it.freq };
+      const pick = { kind: it.kind, freq: it.freq, seasonal: it.seasonal ? '1' : '0' };
       const sync = () => {
+        const seasonal = pick.seasonal === '1';
+        $('#biAmtF', root).hidden = seasonal;
+        $('#biSeasonF', root).hidden = !seasonal;
+        $('#biSeasonHint', root).textContent = seasonal
+          ? `Used every year: the growing-season amount for payments in ${seasonLabel(true)}, the off-season amount in ${seasonLabel(false)}. Change the season months under Assumptions.`
+          : '';
         $('#biEndF', root).hidden = pick.freq === 'once';
         $('#biStartLbl', root).textContent = pick.freq === 'once' ? 'Date' : 'Next date';
         root.querySelector('h3').textContent = `${editing ? 'Edit' : 'Add'} ${pick.kind === 'in' ? 'income' : 'expense'}`;
@@ -1551,12 +1626,20 @@
       $('#biBack', root).onclick = bizSheet;
       if (!editing) setTimeout(() => $('#biName', root).focus(), 350);
       $('#biSave', root).onclick = () => {
-        const name = $('#biName', root).value.trim(), amount = parseMoney($('#biAmt', root).value), start = $('#biStart', root).value;
+        const name = $('#biName', root).value.trim(), start = $('#biStart', root).value;
+        const seasonal = pick.seasonal === '1';
+        const amount = parseMoney($(seasonal ? '#biAmtOff' : '#biAmt', root).value);
+        const seasonAmt = seasonal ? parseMoney($('#biAmtIn', root).value) : null;
         if (!name) return toast('Give it a name');
-        if (!isFinite(amount) || amount <= 0) return toast('Enter the amount');
+        if (seasonal) {
+          const off = isFinite(amount) ? amount : 0, on = isFinite(seasonAmt) ? seasonAmt : 0;
+          if (off < 0 || on < 0 || (off === 0 && on === 0)) return toast('Enter the season amounts');
+        } else if (!isFinite(amount) || amount <= 0) return toast('Enter the amount');
         if (!/^\d{4}-\d{2}-\d{2}$/.test(start)) return toast('Pick the date');
         const end = pick.freq === 'once' ? null : ($('#biEnd', root).value || null);
-        const fields = { kind: pick.kind, name, amount, freq: pick.freq, start, end };
+        const fields = seasonal
+          ? { kind: pick.kind, name, amount: isFinite(amount) ? amount : 0, seasonAmt: isFinite(seasonAmt) ? seasonAmt : 0, seasonal: true, freq: pick.freq, start, end }
+          : { kind: pick.kind, name, amount, seasonAmt: null, seasonal: false, freq: pick.freq, start, end };
         if (editing) Object.assign(editing, fields); else bz.items.push({ id: uid(), ...fields });
         save(); render(); bizSheet(); toast(editing ? 'Saved' : 'Added');
       };
