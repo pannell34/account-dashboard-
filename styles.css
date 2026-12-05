@@ -679,3 +679,12 @@ button.bz-tile.active { border-color: rgba(100,210,255,.6); background: linear-g
 .bz-avg .chip-btn { align-self: flex-start; }
 .bz-freq { display: grid; grid-template-columns: repeat(3, 1fr); }
 .ce-grid.two { grid-template-columns: 1fr 1fr; }
+
+/* cash check: additional income */
+.cc-edit { text-align: left; padding: 0; }
+.cc-edit:active { opacity: .7; }
+.cc-type.sure { background: rgba(0,224,150,.15); color: var(--up); }
+.cc-type.maybe { background: rgba(255,176,32,.15); color: var(--amber); }
+.money-input.plus::before { content: "+$"; left: 10px; color: var(--up); }
+.money-input.plus input { padding-left: 32px; color: var(--up); }
+.cc-row.inc.late .cc-status { color: var(--amber); }
