@@ -653,6 +653,7 @@
     cc.income ||= [];
     migrateIncome(cc);
     const lastPay = lastPayday(pay);
+    const now = parseDate(t), horizon = dateOf(now.getFullYear(), now.getMonth() + 1, now.getDate()); // a month from today
     const inc = cc.income.map((it) => {
       const due = incomeDue(it, t, pay), key = incKey(it, due);
       const c = cc.cleared[key]?.[it.id], got = !!(c && !c.skip), amt = { value: incomeAmount(it, key) };
@@ -660,22 +661,27 @@
       if (got) status = 'received';
       else if (!due) status = 'after';
       else if (due < lastPay) status = 'old';
-      else if (due >= pay) status = 'after';
+      else if (due > horizon) status = 'after';
+      else if (due >= pay) { status = it.sure ? 'later' : 'laterMaybe'; best = true; worst = !!it.sure; } // counted, but arrives after payday
       else if (due < t) { status = 'late'; best = true; }
       else { status = it.sure ? 'expected' : 'maybe'; best = true; worst = !!it.sure; }
-      return { it, due, key, amt, c, status, worst, best };
+      return { it, due, key, amt, c, status, worst, best, later: status === 'later' || status === 'laterMaybe' };
     });
     const bal = checkingBalance();
     const owed = (k) => cents(rows.filter((r) => r[k]).reduce((sum, r) => sum + r.amt.value, 0));
     const incoming = (k) => cents(inc.filter((r) => r[k]).reduce((sum, r) => sum + r.amt.value, 0));
+    const incomingLater = (k) => cents(inc.filter((r) => r[k] && r.later).reduce((sum, r) => sum + r.amt.value, 0));
     const result = (k) => {
       if (!bal) return null;
       const cushion = Math.max(0, +cc.cushion || 0);
       const left = cents(bal.value - owed(k) + incoming(k));
+      // Income arriving after payday counts in "left over", but it can't pay the bills due before payday,
+      // so the transfer is worked out from what checking has until payday.
+      const later = incomingLater(k), before = cents(left - later);
       return {
-        left, cushion, owed: owed(k), incoming: incoming(k),
-        transfer: left < 0 ? cents(-left + cushion) : 0,          // what to move in (shortfall + cushion)
-        topUp: left >= 0 && cushion > left ? cents(cushion - left) : 0, // only needed to keep the cushion
+        left, cushion, owed: owed(k), incoming: incoming(k), later, before,
+        transfer: before < 0 ? cents(-before + cushion) : 0,              // what to move in (shortfall + cushion)
+        topUp: before >= 0 && cushion > before ? cents(cushion - before) : 0, // only needed to keep the cushion
       };
     };
     const missing = rows.filter((x) => x.amt.kind === 'missing' && x.worst).map((x) => x.it.name);
@@ -743,7 +749,10 @@
       <div class="cc-k">${title}</div>
       <div class="cc-v">${short ? 'Transfer needed' : 'Left over'}</div>
       <div class="cc-n">${money(Math.abs(x.left))}</div>
-      ${short && x.cushion ? `<div class="cc-x">With your ${money(x.cushion)} cushion: transfer ${money(x.transfer)}</div>` : ''}
+      ${x.later > 0 && x.before < 0
+        ? `<div class="cc-x warn">⚠︎ ${money(x.later)} comes after payday — move ${money(x.transfer)} to cover bills until then</div>`
+        : x.later > 0 ? `<div class="cc-x">Includes ${money(x.later)} coming after payday</div>` : ''}
+      ${short && x.cushion && !x.later ? `<div class="cc-x">With your ${money(x.cushion)} cushion: transfer ${money(x.transfer)}</div>` : ''}
       ${x.topUp ? `<div class="cc-x">Transfer ${money(x.topUp)} to keep a ${money(x.cushion)} cushion</div>` : ''}
       <div class="cc-s">${sub}</div>
     </div>`;
@@ -768,7 +777,8 @@
       </div>
       <p class="cc-meta">Checking ${money(r.bal.value)} · next payday ${shortDay(r.pay)}</p>`;
     if (r.missing.length) { $('#sum-cash').textContent = 'Enter Apple Card amount'.replace('Apple Card', r.missing.length === 1 ? r.missing[0].replace(/ payment$/i, '') : 'bill'); return; }
-    $('#sum-cash').textContent = r.worst.left < 0 ? `Worst case: short ${money(-r.worst.left)}` : `Left over ${money(r.worst.left)}`;
+    $('#sum-cash').textContent = r.worst.left < 0 ? `Worst case: short ${money(-r.worst.left)}`
+      : r.worst.before < 0 ? `Short until payday: move ${money(r.worst.transfer)}` : `Left over ${money(r.worst.left)}`;
   }
 
   // ---- the full screen
@@ -808,12 +818,14 @@
     expected: ['due', () => 'Counted in both cases · comes before payday'],
     maybe: ['check', () => 'Best case only · not guaranteed'],
     late: ['warn', () => 'Best case only · expected date passed — mark received if it came in'],
-    after: ['muted', (r) => `Not counted · comes after your ${shortDay(r.pay)} payday`],
+    later: ['due', (r) => `Counted in both cases · comes after your ${shortDay(r.pay)} payday`],
+    laterMaybe: ['check', () => 'Best case only · comes after payday, not guaranteed'],
+    after: ['muted', () => 'Not counted · more than a month away'],
     old: ['muted', () => 'Not counted · that date was before your last payday'],
   };
   function incomeRowsHTML(r) {
     if (!r.inc.length) return '<p class="hint">Money coming in besides your paycheck — side jobs, reimbursements, a sale, a gift. Add it so the cash check can count it.</p>';
-    return `<p class="hint">Counted when it comes before your next payday, <b>${shortDay(r.pay)}</b>. Expected counts in both cases; Maybe only in the best case.</p>` + r.inc.map(({ it, due, key, amt, c, status }) => {
+    return `<p class="hint">Income coming in the next month is counted, even after your <b>${shortDay(r.pay)}</b> payday. Expected counts in both cases; Maybe only in the best case.</p>` + r.inc.map(({ it, due, key, amt, c, status }) => {
       const cls = INC_STATUS[status][0], text = INC_STATUS[status][1](r);
       const by = c && !c.skip
         ? (c.by === 'plaid'
@@ -1031,16 +1043,18 @@
       const incBoth = r.inc.filter((x) => x.worst), incBestOnly = r.inc.filter((x) => x.best && !x.worst);
       const day = (d) => fmtDate(d, { month: 'short', day: 'numeric' });
       const skipped = r.rows.filter((x) => !x.worst).map((x) => `${esc(x.it.name)} (${x.status === 'cleared' ? 'cleared' : 'after payday'})`);
-      const why = { received: 'received · already in checking', old: 'before your last payday', after: `after your ${day(r.pay)} payday` };
+      const why = { received: 'received · already in checking', old: 'before your last payday', after: 'more than a month away' };
+      const when = (x) => day(x.due) + (x.later ? ' · after payday' : '');
       const incSkipped = r.inc.filter((x) => !x.best).map((x) => li(`${esc(x.it.name)} <small>${x.due ? day(x.due) + ' · ' : ''}${why[x.status] || 'no date'}</small>`, money(x.amt.value), 'skip'));
       m.innerHTML = li('Checking available', money(r.bal.value))
         + bestRows.map((x) => li(`− ${esc(x.it.name)} <small>${day(x.due)}</small>`, money(x.amt.value))).join('')
-        + incBoth.map((x) => li(`+ ${esc(x.it.name)} <small>${day(x.due)}</small>`, `<span class="up">+${money(x.amt.value)}</span>`)).join('')
-        + incBestOnly.map((x) => li(`+ ${esc(x.it.name)} <small>best case only</small>`, `<span class="up">+${money(x.amt.value)}</span>`)).join('')
+        + incBoth.map((x) => li(`+ ${esc(x.it.name)} <small>${when(x)}</small>`, `<span class="up">+${money(x.amt.value)}</span>`)).join('')
+        + incBestOnly.map((x) => li(`+ ${esc(x.it.name)} <small>best case only${x.later ? ' · after payday' : ''}</small>`, `<span class="up">+${money(x.amt.value)}</span>`)).join('')
         + li('= Best case', `${r.best.left < 0 ? '−' : ''}${money(Math.abs(r.best.left))}`, `total ${r.best.left < 0 ? 'down' : 'up'}`)
         + worstOnly.map((x) => li(`− ${esc(x.it.name)} <small>paper check</small>`, money(x.amt.value))).join('')
         + incBestOnly.map((x) => li(`− ${esc(x.it.name)} <small>not certain</small>`, money(x.amt.value))).join('')
         + li('= Worst case', `${r.worst.left < 0 ? '−' : ''}${money(Math.abs(r.worst.left))}`, `total ${r.worst.left < 0 ? 'down' : 'up'}`)
+        + (r.worst.later > 0 ? li(`Worst case until payday <small>without income after it</small>`, `${r.worst.before < 0 ? '−' : ''}${money(Math.abs(r.worst.before))}`, `until ${r.worst.before < 0 ? 'down' : 'up'}`) : '')
         + (incSkipped.length ? `<div class="cc-skip-h">Income not counted</div>${incSkipped.join('')}` : '')
         + (skipped.length ? `<div class="cc-skip">Bills not counted: ${skipped.join(', ')}</div>` : '');
     }
