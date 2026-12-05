@@ -696,6 +696,7 @@
       start: cents(plan.bal.value), end: run, min, minDate, shortDate,
       need: cents(need + cushion),     // what has to be in checking on T to get through the window
       atT: balBefore(T),               // what checking should have on T before that day's money moves
+      margin: cents(balBefore(T) - need - cushion), // the headline: below 0 = short by that much
       winStart: balBefore(win.start),
       transfer: min < cushion ? cents(cushion - min) : 0,
       spare: min >= cushion ? cents(min - cushion) : 0,
@@ -798,19 +799,39 @@
     for (const e of p.missing) w.push(`⚠︎ Enter ${winName(cashCycle(e.key))}'s ${esc(e.it.name.replace(/ payment$/i, ''))} amount from Wallet — counted as $0 for now`);
     return w.map((x) => `<div class="cc-warn">${x}</div>`).join('');
   }
+  /** Where the answer is measured: the card payment (or the month's end), in words. */
+  function pointText(p) {
+    const c = p.card, name = c ? esc(c.it.name.replace(/ payment$/i, '')) : '';
+    if (c?.done) return `${name} paid ✓ · what's left through ${shortD(p.win.end)}`;
+    if (c?.late) return `At the ${name} payment · due ${shortD(c.date)}, not marked paid yet`;
+    if (c) return `At the ${name} payment · ${shortDay(c.date)}`;
+    return `At the end of ${winName(p.win)} · ${shortDay(p.T)}`;
+  }
+  /** The headline: margin (or how much you're short) when the card payment comes out, still covering the
+   *  bills after it that the paychecks don't. Margin = checking that day − what's needed that day. */
   function answerHTML(p) {
-    const now = p.T === p.t;
-    const short = p.transfer > 0;
-    const early = short && p.shortDate < p.T;
+    const now = p.T === p.t, margin = p.margin, short = margin < 0 || p.transfer > 0;
+    const early = p.transfer > 0 && p.shortDate < p.T;
+    const c = p.card, cardDue = c && c.counted;
+    const rest = cents(p.need - p.cushion - (cardDue ? c.amt.value : 0));
+    const line = (label, v) => `<div class="cc-ans-row"><span>${label}</span><b>${v}</b></div>`;
+    let lines = line(now ? 'Checking now' : `Checking on ${shortD(p.T)} <small>(estimate)</small>`, signedMoney(p.atT));
+    if (cardDue && rest >= 0) {
+      const tag = c.amt.kind === 'estimate' ? ' <small>(estimate)</small>' : c.amt.kind === 'missing' ? ' <small>(not entered)</small>' : '';
+      lines += line(`− ${esc(c.it.name)}${tag}`, `−${money(c.amt.value)}`);
+      if (rest > 0) lines += line(`− Bills through ${shortD(p.win.end)} the paychecks don't cover`, `−${money(rest)}`);
+    } else if (p.need - p.cushion > 0) lines += line(`− Bills through ${shortD(p.win.end)} <small>(after paychecks)</small>`, `−${money(cents(p.need - p.cushion))}`);
+    if (p.cushion) lines += line('− Your cushion', `−${money(p.cushion)}`);
     return `<div class="cc-answer ${short ? 'short' : 'ok'}">
       <div class="cc-k">${winName(p.win)} · ${winRange(p.win)}</div>
-      <div class="cc-v">Need in checking ${now ? 'now' : `by ${shortD(p.T)}`}</div>
-      <div class="cc-n">${money(p.need)}</div>
-      <div class="cc-s">${needLine(p)}${p.cushion ? ` · includes your ${money(p.cushion)} cushion` : ''}</div>
-      <div class="cc-ans-row"><span>${now ? 'Checking now' : `Checking on ${shortD(p.T)} <small>(estimate)</small>`}</span><b>${signedMoney(p.atT)}</b></div>
-      <div class="cc-result ${short ? 'short' : 'ok'}">${short
-        ? `⚠︎ Transfer ${money(p.transfer)} by ${shortD(p.shortDate)}${early ? ' — checking runs low before the end of the month' : ''}`
-        : `✓ Covered · ${money(p.spare)} to spare`}</div>
+      <div class="cc-v">${pointText(p)}</div>
+      <div class="cc-big ${margin < 0 ? 'neg' : 'pos'}"><span>${margin < 0 ? 'Short' : 'Margin'}</span><b>${money(Math.abs(margin))}</b></div>
+      <div class="cc-lines">${lines}</div>
+      <div class="cc-result ${short ? 'short' : 'ok'}">${early
+        ? `⚠︎ Checking runs short on ${shortD(p.shortDate)}, before this — transfer ${money(p.transfer)} by then`
+        : margin < 0 ? `⚠︎ Transfer ${money(p.transfer)} by ${shortD(p.shortDate)}`
+        : '✓ Covered · no transfer needed'}</div>
+      <div class="cc-s">${needLine(p)}</div>
     </div>`;
   }
   function renderCashMini() {
@@ -824,6 +845,8 @@
     box.innerHTML = warnHTML(p) + answerHTML(p);
     const m = fmtDate(p.win.start, { month: 'short' });
     $('#sum-cash').textContent = p.missing.length ? `${m}: enter ${p.missing[0].it.name.replace(/ payment$/i, '')} amount`
+      : p.transfer && p.shortDate < p.T ? `${m}: transfer ${money(p.transfer)}`
+      : p.margin < 0 ? `${m}: short ${money(-p.margin)}` : p.card ? `${m}: margin ${money(p.margin)}`
       : p.transfer ? `${m}: transfer ${money(p.transfer)}` : `${m}: covered`;
   }
 
@@ -1071,8 +1094,9 @@
         + (tt.xoutN ? li(`− Extra bills${n(tt.xoutN)}`, `−${money(tt.xout)}`) : '')
         + li(`= Checking on ${shortD(w.end)} <small>(estimate)</small>`, signedMoney(p.end), `total ${p.end < 0 ? 'down' : 'up'}`)
         + li(`Lowest point <small>${p.minDate === p.t ? 'today' : shortD(p.minDate)}</small>`, `<span class="${p.min < 0 ? 'down' : ''}">${signedMoney(p.min)}</span>`)
-        + li(`Need in checking ${p.T === p.t ? 'now' : `by ${shortD(p.T)}`}`, money(p.need))
-        + (p.T === p.t ? '' : li(`Checking on ${shortD(p.T)} <small>(estimate)</small>`, signedMoney(p.atT)))
+        + li(p.T === p.t ? 'Checking now' : `Checking on ${shortD(p.T)} <small>(estimate)</small>`, signedMoney(p.atT))
+        + li(`− Needed ${p.T === p.t ? 'now' : 'then'} <small>(${p.card && !p.card.done ? esc(p.card.it.name.replace(/ payment$/i, '')) + ' + ' : ''}bills through ${shortD(w.end)}${p.cushion ? ' + cushion' : ''})</small>`, `−${money(p.need)}`)
+        + li(`= ${p.margin < 0 ? 'Short' : 'Margin'}${p.card && !p.card.done ? ` at the ${esc(p.card.it.name.replace(/ payment$/i, ''))} payment` : ''}`, `<span class="${p.margin < 0 ? 'down' : 'up'}">${signedMoney(p.margin)}</span>`, 'total')
         + (paid.length ? `<div class="cc-skip">Already paid or received, so not counted: ${paid.join(', ')}</div>` : '');
     }
 

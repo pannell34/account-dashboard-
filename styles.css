@@ -745,3 +745,15 @@ button.bz-tile.active { border-color: rgba(100,210,255,.6); background: linear-g
 .cc-before summary > span:first-child::before { content: '▸ '; }
 .cc-before[open] summary > span:first-child::before { content: '▾ '; }
 .cc-add { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+
+/* Cash check answer: margin (or short) at the card payment as the headline */
+.cc-big { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin-top: 8px; }
+.cc-big span { font-size: 13px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; }
+.cc-big b { font-size: 34px; font-weight: 800; letter-spacing: -.5px; font-variant-numeric: tabular-nums; }
+.cc-big.pos { color: var(--up); }
+.cc-big.neg { color: var(--down); }
+.cc-lines { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--border); }
+.cc-lines .cc-ans-row { margin-top: 0; padding: 3px 0; border-top: 0; font-size: 13.5px; }
+.cc-lines .cc-ans-row b { font-weight: 700; white-space: nowrap; }
+.cc-answer .cc-result { margin-top: 10px; }
+.cc-answer .cc-result + .cc-s { margin-top: 6px; }

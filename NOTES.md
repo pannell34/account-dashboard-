@@ -1,8 +1,9 @@
 # Working notes: where we are
 
-Last updated: Dec 5, 2026. **PR #20 (Monthly Cash Check rebuilt) is merged and live.** Nothing is in progress.
+Last updated: Dec 5, 2026. **PR #20 (Monthly Cash Check rebuilt) is merged and live.**
+In progress: **the headline is now margin/short at the Apple Card payment** (the user asked for this; they said "the math and the build are good so far"). It's pushed to the dev branch and the PR isn't opened yet.
 User's goal for the cash check (their words): "How much do I need at the end of the month in my first financial account to cover my credit card bill and any bills that come out of that account. Sometimes I have additional bills or income." Their choices: December = **card bill + bills right after** (Dec 10 – Jan 9), and **count paychecks**.
-Next step: wait for the user's feedback after they try it on their phone. They were told to enter December's Apple Card amount and mark any November bills under "Before Dec 10" paid.
+Next step: ask whether to open the PR.
 Note: GitHub deletes the dev branch after each merge. Always `git fetch origin main` on its own first (a fetch that names the deleted branch fails and leaves `origin/main` stale), then recreate the branch from `origin/main` and push normally.
 
 ## The project
@@ -18,7 +19,7 @@ Note: GitHub deletes the dev branch after each merge. Always `git fetch origin m
 | `app.js` (~2,800 lines, one IIFE) | Everything: state (`localStorage` key `networth.v1`), rendering, sheets, charts, Plaid client, cash check, goals, business, Face ID |
 | `styles.css` | Dark, vibrant theme. New CSS is appended at the end. |
 | `celebrate.js` | Four rotating 16-bit celebrations: coins + duck (slot-machine sound), thunder god, rocket, sumo |
-| `sw.js` | Cache-first service worker. **Bump `CACHE` (now `networth-v24`) on every release** or phones keep the old version. |
+| `sw.js` | Cache-first service worker. **Bump `CACHE` (now `networth-v25`) on every release** or phones keep the old version. |
 | `worker/src/index.js` + `worker/wrangler.toml` | Cloudflare Worker for Plaid: `/ping`, `/link-token`, `/exchange`, `/accounts`, `/transactions`, `/remove`. Access tokens are sealed with AES-GCM. |
 | `.github/workflows/pages.yml` | Deploys the site from `main` |
 | `.github/workflows/deploy-plaid-worker.yml` | Deploys the worker (`PLAID_ENV` = production). Secrets live only in GitHub Secrets. |
@@ -29,7 +30,7 @@ Note: GitHub deletes the dev branch after each merge. Always `git fetch origin m
 - Charts (hand-made SVG): `areaChart`, `sparkline`, `donut`, `barChart`
 - Home: `render`, `applyFolds` (fold state in `settings.collapsed` as `fold:<key>`), `renderGrowth`, `renderForecast`
 - Sheets: `openSheet(html, onMount)`. The sheet body is reused, so **attach listeners to `.sheet-body` or inner elements, not to the root** (otherwise they stack up).
-- Cash check (rebuilt): `ccSettings` (runs `migrateCash`: old `cc.income` → `cc.extras`, `cc.v = 3`), `cashCycle` (a month window, start day `cycleStartDay` = 10), `defaultWin` (the window starting in today's calendar month), `monthlyDates`, `paydays`, **`cashPlan(win)`** (the day-by-day timeline from today's balance: bills from the current window start, plus paper checks from the previous window; extras; paychecks after today; running balance; `need` = what checking needs on the card date `T`; `atT`; `transfer`/`shortDate`; `spare`), `applyCashTx` (Plaid: each payment goes to the bill date in [date−10, date+25], used once. Automatic matches are redone each sync; your own marks and Undo/skip marks are kept), `answerHTML`, `renderCashMini`, `cashSheet(view)` (`ccView` = the month on screen), `updateCash`, `rowHTML`/`dayRowsHTML`, `extraSheet`, `cashEditSheet`.
+- Cash check (rebuilt): `ccSettings` (runs `migrateCash`: old `cc.income` → `cc.extras`, `cc.v = 3`), `cashCycle` (a month window, start day `cycleStartDay` = 10), `defaultWin` (the window starting in today's calendar month), `monthlyDates`, `paydays`, **`cashPlan(win)`** (the day-by-day timeline from today's balance: bills from the current window start, plus paper checks from the previous window; extras; paychecks after today; running balance; `need` = what checking needs on the card date `T`; `atT`; **`margin` = atT − need** (the headline: Margin/Short at the card payment, `answerHTML`/`pointText`); `transfer`/`shortDate`; `spare`), `applyCashTx` (Plaid: each payment goes to the bill date in [date−10, date+25], used once. Automatic matches are redone each sync; your own marks and Undo/skip marks are kept), `answerHTML`, `renderCashMini`, `cashSheet(view)` (`ccView` = the month on screen), `updateCash`, `rowHTML`/`dayRowsHTML`, `extraSheet`, `cashEditSheet`.
   - Marks live in `cc.cleared[key][id]`: `key` = the month window the date falls in, or `'once'` for one-time extras. The card amount for a month is in `cc.amounts[windowKey][id]`.
   - A bill whose date passed counts today until marked paid. Income whose date passed is **not** counted.
   - Amount boxes don't redraw the rows the moment you leave them. Redrawing then would swallow a tap on "Mark paid".
