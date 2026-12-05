@@ -1,8 +1,8 @@
 # Working notes: where we are
 
 Last updated: Dec 5, 2026. **PR #18 (income on real dates) is merged and live.**
-In progress: **count income that arrives after payday** (the user said yes). It's pushed to the dev branch and the PR isn't opened yet.
-Next step: ask the user whether to open the PR.
+In progress: **count income that arrives after payday** (the user said yes). **PR #19 is open** and waiting for the user to merge it.
+Next step: when the user says they merged it, follow step 4 below.
 
 ## The project
 - **Net Worth** is a personal-finance PWA. The user runs it from their iPhone home screen. They aren't technical, so explain things in plain language with short steps.
