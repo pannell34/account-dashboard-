@@ -83,7 +83,7 @@ iOS keeps home-screen app data separate from Safari. Use **Settings (gear) → B
 
 Magic Trip estimates what a whole Disney vacation costs, for any of the six Disney resorts: **Walt Disney World, Disneyland, Disneyland Paris, Tokyo Disney Resort, Hong Kong Disneyland and Shanghai Disney Resort**. It lives in the `disney/` folder and gets its own castle icon on the home screen.
 
-Disney changes prices by date and demand, so Magic Trip **looks up today's prices on the web for your exact trip, automatically**. The built-in prices are only a fallback, used until live prices are set up or while a search is running.
+**It's free.** No accounts, no keys, no servers and nothing to pay for. Your trips stay on your phone.
 
 ### What it does
 - **Trip**: where, when, how many nights and who's going (adults, kids and babies, who get in free). A countdown with a 16-bit castle and fireworks, a ticket-stub total with the cost per person, **Where the money goes**, and **Saving for it** (how much to put aside each month). Save several trips, copy one to try a change, and share a summary.
@@ -91,30 +91,23 @@ Disney changes prices by date and demand, so Magic Trip **looks up today's price
 - **Travel**: **Drive**: gas, tolls, overnight stops, food on the road and wear on the car. **Fly**: fares for each person, checked bags, parking at your home airport and **Airport to hotel**. **Drive or fly?** shows both side by side.
 - **Hotel**: **pick the exact Disney resort** and room type, or stay **Off property** (budget, mid-range or upscale hotel, or a vacation home) with resort fees, parking and getting to the parks. **Disney hotel or nearby?** compares the two.
 - **Food**: the **Disney Dining Plan** (where one is offered), or **Pay as you go** with the actual Disney restaurants you plan to eat at, plus tax and tips. **Dining plan or pay as you go?** compares the two.
-- Every price can be typed over. The app shows where each number came from: **what you typed**, **today's price** or **built-in estimate**.
 
-### How live prices work
-The app sends your trip details (destination, dates, party size, resort and so on, nothing personal) to your own small server, a free **Cloudflare Worker** in `prices-worker/`. That server asks Claude to search the web for today's Disney prices and sends the results back. Your Anthropic API key stays on the server and never goes on your phone.
+### Where the prices come from
+Every price starts as a **built-in estimate** (from December 2026), adjusted for your dates, the season, weekends and your party size.
 
-- It searches **on its own** when you open the app or change your trip. If you only change one thing, like the resort, it looks up just that part.
-- Prices it found stay good for 12 hours, then it looks again.
-- **Cost:** each search is billed to your Anthropic account. Expect about **$0.30–$1 for a full search**, and less when only one part of the trip changed. To keep this under control there's a limit of **15 automatic searches a day**, which you can change under **Price server settings**. Searches you start with **Check again** don't count toward it. Also set a **monthly spend limit** in the Anthropic Console (**Settings → Limits**).
-- Tap **What it found** to see the websites the prices came from.
-- Magic Trip doesn't work offline. It always loads the newest version.
+Disney changes prices by date and demand, so each tab has a **Check today's prices** card. Its buttons open the real price pages for your trip, with your dates and party filled in where the site allows it:
+- **Tickets**: the official Disney ticket page for that resort, and the line-skip prices.
+- **Travel**: Google Maps driving directions from your home city (miles and tolls) and AAA gas prices, or a flight search from your home airport for your dates, and the airport-to-hotel ride.
+- **Hotel**: your Disney resort for your dates, or Booking.com (hotels) or Airbnb (vacation homes) near the parks for your dates.
+- **Food**: the dining plan's price, or restaurant menus. Each restaurant you add also gets its own **Menu and prices** link.
 
-### Set up live prices
-You'll reuse the Cloudflare keys and access code from the Plaid setup above. You only need one new key.
-
-1. **Get an Anthropic API key.** Sign in at **console.anthropic.com**, add some credit under **Billing**, set a monthly limit under **Settings → Limits**, then go to **API Keys → Create Key** and copy it.
-2. **Add it to GitHub.** In this repo go to **Settings → Secrets and variables → Actions → New repository secret**. Name: `ANTHROPIC_API_KEY`. Value: the key. The server also needs `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID` and `APP_TOKEN`, which you already added for Plaid.
-3. **Deploy.** Go to **Actions → Deploy Magic Trip price server → Run workflow**. When it finishes, your server is at `https://magictrip-prices.<your-subdomain>.workers.dev`, the same subdomain as your Plaid server.
-4. **Connect the app.** In Magic Trip, on the **Trip** tab, tap **Turn on live prices**. Enter the server address and your access code (the same `APP_TOKEN` you use for Net Worth). If Net Worth is set up on the same phone, these may already be filled in. Tap **Save & test**. The first search starts right away and takes 1–2 minutes.
-
-Never paste any of these keys into a chat, and don't take screenshots of them. They belong only in GitHub Secrets. If a key gets out, delete it in the Anthropic Console and make a new one.
+Type what you find into the price box. It's marked **✓ Your price** and used everywhere instead of the estimate. Tap **Use the estimate** to go back.
 
 ### Put Magic Trip on your iPhone
 1. In **Safari**, open **https://pannell34.github.io/account-dashboard-/disney/**
 2. Tap **Share → Add to Home Screen → Add**.
+
+Magic Trip doesn't work offline. It always loads the newest version.
 
 ## Local development
 ```sh
@@ -122,4 +115,4 @@ python3 -m http.server 8000   # then open http://localhost:8000 (Magic Trip: /di
 ```
 Files: `index.html`, `styles.css`, `app.js` (all logic and hand-built SVG charts, no dependencies), `sw.js` (offline cache), `manifest.webmanifest`, `icons/`.
 
-Magic Trip: `disney/index.html`, `disney/app.js` (logic and screens), `disney/data.js` (built-in prices for all six resorts), `disney/styles.css`, `disney/sw.js` (no cache). Price server: `prices-worker/` (`npm test` runs its tests).
+Magic Trip: `disney/index.html`, `disney/app.js` (logic, screens and the price-check links), `disney/data.js` (built-in prices for all six resorts), `disney/styles.css`, `disney/sw.js` (no cache).

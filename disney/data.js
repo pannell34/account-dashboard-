@@ -1,8 +1,8 @@
 /* Magic Trip: built-in price estimates, in US dollars.
  *
  * Disney prices change by date (dynamic pricing). These numbers are typical values checked in
- * December 2026 and are only the starting point: "Search today's prices" in the app replaces them
- * with live prices for your exact trip. Anything you type yourself always wins.
+ * December 2026 and are only the starting point: the app's "Check today's prices" links open the
+ * real price pages, and any price you type in replaces the estimate.
  *
  * Seasons: index 0 = value, 1 = regular, 2 = peak, 3 = holiday.
  */

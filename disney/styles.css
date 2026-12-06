@@ -262,32 +262,14 @@ p { margin: 0; }
   .sw::after, .toast { transition: none; }
 }
 
-/* live prices */
-.live-card { border-color: rgba(63,224,208,.35); background: linear-gradient(160deg, rgba(63,224,208,.10), rgba(255,255,255,.04)); }
-.live-card.bad { border-color: rgba(255,111,181,.4); background: rgba(255,111,181,.07); }
-.live-card .note:first-of-type { margin-top: 6px; }
-.live-h { display: flex; align-items: center; gap: 10px; }
-.live-h b { font-size: 17px; font-weight: 900; flex: 1; }
-.live-h em { font-style: normal; color: var(--mute); font-size: 13px; font-weight: 800; white-space: nowrap; font-variant-numeric: tabular-nums; }
-.dot { width: 12px; height: 12px; flex: none; background: var(--dim); box-shadow: 0 0 0 3px rgba(255,255,255,.08); }
-.live-card .dot { background: var(--mute); }
-.live-card.ok .dot { background: var(--teal); box-shadow: 0 0 10px var(--teal); }
-.live-card.busy .dot { background: var(--gold); animation: blink 1s steps(2, start) infinite; }
-.live-card.bad .dot { background: var(--pink); }
-@keyframes blink { to { visibility: hidden; } }
-.prog.run i { background: repeating-linear-gradient(90deg, var(--teal) 0 8px, var(--gold) 8px 16px); background-size: 32px 100%; animation: march .6s steps(4) infinite; transition: width 1s linear; }
-@keyframes march { to { background-position: 32px 0; } }
-.est-tag.live { color: var(--teal); }
-.tab-live { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; min-height: 30px; margin: 6px 2px 0; font-size: 13px; color: var(--mute); font-weight: 700; }
-.tab-live .reset { min-height: 26px; padding: 0; }
-.spark { width: 10px; height: 10px; background: var(--gold); clip-path: polygon(50% 0, 62% 38%, 100% 50%, 62% 62%, 50% 100%, 38% 62%, 0 50%, 38% 38%); animation: spin 1.2s steps(8) infinite; }
-@keyframes spin { to { transform: rotate(360deg); } }
-.live-note { color: var(--teal); }
+/* checking today's prices */
+.check, .about { border-color: rgba(63,224,208,.35); background: linear-gradient(160deg, rgba(63,224,208,.10), rgba(255,255,255,.04)); }
+.check .note, .about .note { margin-top: 6px; }
+.links { display: grid; gap: 10px; margin-top: 12px; }
+.btn.link { margin-top: 0; justify-content: space-between; padding: 12px 16px; text-align: left; color: var(--teal); text-decoration: none; line-height: 1.25; }
+.btn.link span:last-child { flex: none; font-size: 18px; }
+.chk { display: block; width: fit-content; margin-top: 4px; color: var(--teal); font-size: 13px; font-weight: 800; text-decoration: none; padding: 4px 0; }
+.mine { color: var(--teal); font-weight: 800; }
 .grp .r-cat { font-size: 14px; }
 .resorts + .grp { margin-top: 16px; }
-.srcs { margin: 0; padding-left: 20px; display: grid; gap: 8px; font-size: 14px; }
-.srcs a { color: var(--teal); word-break: break-word; }
 .hero svg { image-rendering: pixelated; }
-@media (prefers-reduced-motion: reduce) {
-  .live-card.busy .dot, .prog.run i, .spark { animation: none; }
-}

@@ -1,9 +1,10 @@
 # Working notes: where we are
 
-Last updated: Dec 5, 2026. **PRs #1–#21 are merged and live** (#21 = Cash Check headline is margin/short at the Apple Card payment).
-In progress: **Magic Trip**, a new Disney vacation cost planner (separate PWA in `disney/`) with a live price server (`prices-worker/`). Built and tested on branch `claude/affectionate-fermat-59aq85`; not merged yet.
-User's asks for Magic Trip (their words): estimators for "Tickets / Driving cost / Flying airplane cost / Hotel both Disney property and off property", pick the Disney resort, "Disney dining plan or Disney restaurants"; "Disney uses dynamic pricing. I want the app to search the criteria and estimate everything for up to date pricing estimates"; "Parks should include all international parks"; "I'm not concerned with the app working offline. I would want it to default to the most up-to-date pricing information available."
-Next step: ask "Should I open the pull request so you can merge it?" Once merged, the user adds the `ANTHROPIC_API_KEY` GitHub secret and runs **Actions → Deploy Magic Trip price server** (README → Magic Trip → Set up live prices).
+Last updated: Dec 6, 2026. **PRs #1–#21 are merged and live** (#21 = Cash Check headline is margin/short at the Apple Card payment).
+In progress: **Magic Trip**, a new Disney vacation cost planner (separate PWA in `disney/`). Built and tested on branch `claude/affectionate-fermat-59aq85`; not merged yet.
+User's asks for Magic Trip (their words): estimators for "Tickets / Driving cost / Flying airplane cost / Hotel both Disney property and off property", pick the Disney resort, "Disney dining plan or Disney restaurants"; "Disney uses dynamic pricing. I want the app to search the criteria and estimate everything for up to date pricing estimates"; "Parks should include all international parks"; "I'm not concerned with the app working offline. I would want it to default to the most up-to-date pricing information available."; then (Dec 6, 2026) **"I don't want this app to cost anything"**.
+Decision: a paid automatic price search (Anthropic API + a Cloudflare Worker, `prices-worker/`) was built, then **removed** because it cost money. Free AI search options (e.g. Google's free tier) have tiny, unpublished, changing limits, so they weren't used. Instead: built-in estimates + free "Check today's prices" links, and the user types what they find. Don't add anything that costs money without asking.
+Next step: ask "Should I open the pull request so you can merge it?"
 Note: GitHub deletes the dev branch after each merge. Always `git fetch origin main` on its own first (a fetch that names the deleted branch fails and leaves `origin/main` stale), then recreate the branch from `origin/main` and push normally.
 
 ## The project
@@ -50,18 +51,15 @@ Accounts with graphs; liabilities; drag to reorder; collapsible groups; Face ID 
 4. When the user says "I merged it", wait for the Pages run (`gh api 'repos/pannell34/account-dashboard-/actions/runs?per_page=1'`) to finish successfully. Then tell them to fully close and reopen the app (twice if needed). This container can't reach github.io, so verify the deploy through the API or the `main` contents instead.
 5. Before the next feature, reset the dev branch from `origin/main`.
 
-## Magic Trip (`disney/` + `prices-worker/`)
-- Live at https://pannell34.github.io/account-dashboard-/disney/ once merged. Plain HTML/CSS/JS, no build step. Six resorts: `wdw`, `dl`, `dlp`, `tdr`, `hkdl`, `shdr`.
+## Magic Trip (`disney/`)
+- Live at https://pannell34.github.io/account-dashboard-/disney/ once merged. Plain HTML/CSS/JS, no build step, **free: no server, no keys**. Six resorts: `wdw`, `dl`, `dlp`, `tdr`, `hkdl`, `shdr`.
 - `disney/data.js`: `window.MT_DATA` with built-in prices (Dec 2026) per resort: tickets, line-skip, hotels (by category), off-property presets, transfers, dining plans, restaurants (`REST`), seasons (`seasonOf`).
-- `disney/app.js` (one IIFE): trips in `localStorage` `magictrip.v1` (`{v:1, plans, cur, tab}`), server settings in `magictrip.server` (`{url, code, cap, day, n}`). `normalize` fills defaults per resort. Math: `calcTickets`, `calcDrive`, `calcFly`, `calcStay(p,'disney'|'off')`, `calcFood(p,'plan'|'own')`, `calcExtras`, `calc`. `render()` builds a tab; `refresh()` updates `[data-out]`/`[data-html]` (registry `HTML`) without redrawing inputs, so taps aren't swallowed.
-- **Prices**: each number is `pick(typed, live, built-in)` → shown as "what you typed" / "today's price" / "built-in estimate". Live results per section in `p.live[sec] = {sig, at, data}` (sections `tix`, `hotel`, `off`, `fly`, `drive`, `dine`, `rest`); `sigOf` decides when a section is stale; fresh for 12 h.
-- **Automatic search** (user wants live prices by default): `schedule()` after every change → `needed()` → one request for only the stale sections. Daily cap on automatic searches (default 15, Settings 1–60); "Check again" doesn't count; 15-min back-off after a failure. Text fields (leaving from, home airport) search on blur only.
+- `disney/app.js` (one IIFE): trips in `localStorage` `magictrip.v1` (`{v:1, plans, cur, tab}`). `normalize` fills defaults per resort. Math: `calcTickets`, `calcDrive`, `calcFly`, `calcStay(p,'disney'|'off')`, `calcFood(p,'plan'|'own')`, `calcExtras`, `calc`. `render()` builds a tab; `refresh()` updates `[data-out]`/`[data-html]` (registry `HTML`) without redrawing inputs, so taps aren't swallowed.
+- **Prices**: each number is `pick(typed, built-in)` → "✓ Your price" or "Estimate". `links(p, tab)` builds the "Check today's prices" buttons (`HTML.check`): official ticket pages (`TIX_URL`; Hong Kong uses a Google search), Google Maps directions, AAA gas, Google searches for flights/resort/transfers/plans/menus, Booking.com (hotels) and Airbnb (`home`) with dates and party.
 - `disney/sw.js` caches nothing (the user doesn't want offline); it just keeps Net Worth's cache out of `/disney/`.
-- `prices-worker/`: Cloudflare Worker `magictrip-prices`. `POST /ping`, `POST /prices` (NDJSON stream: progress/tick/result/error). Calls the Anthropic API (`@anthropic-ai/sdk`) with web search + web fetch and a strict `report_prices` tool (`src/report.js`); resumes `pause_turn`; refusal fallback on. Secrets: `ANTHROPIC_API_KEY`, `APP_TOKEN` (same access code as Plaid). `npm test` (10 tests). Deployed by `.github/workflows/deploy-prices-worker.yml` (push to `main` under `prices-worker/**`, or Run workflow).
-- Cost told to the user: about $0.30–$1 per full search; advise a monthly spend limit in the Anthropic Console.
-- Testing: Playwright iPhone 14 Pro against `python3 -m http.server 8765`; mock the price server by routing `https://prices.test/**` and setting `magictrip.server`.
+- Testing: Playwright iPhone 14 Pro against `python3 -m http.server 8765`; check that no request leaves localhost.
 
 ## Rules the user cares about
-- Never ask for secrets (Plaid keys, Cloudflare token, APP_TOKEN, Anthropic API key) in chat. They go only into GitHub Secrets. Remind the user not to screenshot secrets.
+- Never ask for secrets (Plaid keys, Cloudflare token, APP_TOKEN) in chat. They go only into GitHub Secrets. Remind the user not to screenshot secrets.
 - No model names in commits or PRs.
 - Keep the vibrant 16-bit style for animations. The user likes being shown exact labels and numbers that match their examples.
