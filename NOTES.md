@@ -1,10 +1,10 @@
 # Working notes: where we are
 
-Last updated: Dec 6, 2026. **PRs #1–#21 are merged and live** (#21 = Cash Check headline is margin/short at the Apple Card payment).
-In progress: **Magic Trip**, a new Disney vacation cost planner (separate PWA in `disney/`). Built and tested on branch `claude/affectionate-fermat-59aq85`; not merged yet.
+Last updated: Dec 6, 2026. **PRs #1–#22 are merged and live** (#22 = Magic Trip, the free Disney vacation planner at https://pannell34.github.io/account-dashboard-/disney/).
+Nothing in progress. Dev branch `claude/affectionate-fermat-59aq85` was reset from `origin/main` after #22.
 User's asks for Magic Trip (their words): estimators for "Tickets / Driving cost / Flying airplane cost / Hotel both Disney property and off property", pick the Disney resort, "Disney dining plan or Disney restaurants"; "Disney uses dynamic pricing. I want the app to search the criteria and estimate everything for up to date pricing estimates"; "Parks should include all international parks"; "I'm not concerned with the app working offline. I would want it to default to the most up-to-date pricing information available."; then (Dec 6, 2026) **"I don't want this app to cost anything"**.
 Decision: a paid automatic price search (Anthropic API + a Cloudflare Worker, `prices-worker/`) was built, then **removed** because it cost money. Free AI search options (e.g. Google's free tier) have tiny, unpublished, changing limits, so they weren't used. Instead: built-in estimates + free "Check today's prices" links, and the user types what they find. Don't add anything that costs money without asking.
-Next step: ask "Should I open the pull request so you can merge it?"
+Next step: none. The user was told to add Magic Trip to the home screen and tap each "Check today's prices" button once to confirm it opens the right page (links couldn't be opened from the cloud container).
 Note: GitHub deletes the dev branch after each merge. Always `git fetch origin main` on its own first (a fetch that names the deleted branch fails and leaves `origin/main` stale), then recreate the branch from `origin/main` and push normally.
 
 ## The project
