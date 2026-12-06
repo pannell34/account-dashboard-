@@ -1,15 +1,16 @@
 # Working notes: where we are
 
-Last updated: Dec 5, 2026. **PR #20 (Monthly Cash Check rebuilt) is merged and live.**
-In progress: **the headline is now margin/short at the Apple Card payment** (the user asked for this; they said "the math and the build are good so far"). **PR #21 is open** and waiting for the user to merge it.
-User's goal for the cash check (their words): "How much do I need at the end of the month in my first financial account to cover my credit card bill and any bills that come out of that account. Sometimes I have additional bills or income." Their choices: December = **card bill + bills right after** (Dec 10 – Jan 9), and **count paychecks**.
-Next step: when the user says they merged it, follow step 4 below (fetch `main` on its own first; the dev branch gets deleted on merge).
+Last updated: Dec 6, 2026. **PRs #1–#21 are merged and live** (#21 = Cash Check headline is margin/short at the Apple Card payment).
+In progress: **Magic Trip**, a new Disney vacation cost planner (separate PWA in `disney/`). Built and tested on branch `claude/affectionate-fermat-59aq85`; not merged yet.
+User's asks for Magic Trip (their words): estimators for "Tickets / Driving cost / Flying airplane cost / Hotel both Disney property and off property", pick the Disney resort, "Disney dining plan or Disney restaurants"; "Disney uses dynamic pricing. I want the app to search the criteria and estimate everything for up to date pricing estimates"; "Parks should include all international parks"; "I'm not concerned with the app working offline. I would want it to default to the most up-to-date pricing information available."; then (Dec 6, 2026) **"I don't want this app to cost anything"**.
+Decision: a paid automatic price search (Anthropic API + a Cloudflare Worker, `prices-worker/`) was built, then **removed** because it cost money. Free AI search options (e.g. Google's free tier) have tiny, unpublished, changing limits, so they weren't used. Instead: built-in estimates + free "Check today's prices" links, and the user types what they find. Don't add anything that costs money without asking.
+Next step: ask "Should I open the pull request so you can merge it?"
 Note: GitHub deletes the dev branch after each merge. Always `git fetch origin main` on its own first (a fetch that names the deleted branch fails and leaves `origin/main` stale), then recreate the branch from `origin/main` and push normally.
 
 ## The project
 - **Net Worth** is a personal-finance PWA. The user runs it from their iPhone home screen. They aren't technical, so explain things in plain language with short steps.
 - Repo: `pannell34/account-dashboard-`. Live site (GitHub Pages, deployed on each push to `main`): https://pannell34.github.io/account-dashboard-/
-- Development branch: `claude/iphone-account-monitor-app-09cezz`. After each merged PR it was reset from `origin/main`.
+- Development branch: now `claude/affectionate-fermat-59aq85` (earlier: `claude/iphone-account-monitor-app-09cezz`). After each merged PR, reset it from `origin/main`.
 - Plain HTML/CSS/JS. There is no build step and no dependencies.
 
 ## Files
@@ -19,7 +20,7 @@ Note: GitHub deletes the dev branch after each merge. Always `git fetch origin m
 | `app.js` (~2,800 lines, one IIFE) | Everything: state (`localStorage` key `networth.v1`), rendering, sheets, charts, Plaid client, cash check, goals, business, Face ID |
 | `styles.css` | Dark, vibrant theme. New CSS is appended at the end. |
 | `celebrate.js` | Four rotating 16-bit celebrations: coins + duck (slot-machine sound), thunder god, rocket, sumo |
-| `sw.js` | Cache-first service worker. **Bump `CACHE` (now `networth-v25`) on every release** or phones keep the old version. |
+| `sw.js` | Cache-first service worker. **Bump `CACHE` (now `networth-v26`) on every release** or phones keep the old version. It skips everything under `/disney/`. |
 | `worker/src/index.js` + `worker/wrangler.toml` | Cloudflare Worker for Plaid: `/ping`, `/link-token`, `/exchange`, `/accounts`, `/transactions`, `/remove`. Access tokens are sealed with AES-GCM. |
 | `.github/workflows/pages.yml` | Deploys the site from `main` |
 | `.github/workflows/deploy-plaid-worker.yml` | Deploys the worker (`PLAID_ENV` = production). Secrets live only in GitHub Secrets. |
@@ -46,9 +47,17 @@ Accounts with graphs; liabilities; drag to reorder; collapsible groups; Face ID 
 ## How each feature goes
 1. Implement, then test with Playwright on an emulated iPhone 14 Pro (`devices['iPhone 14 Pro']`, fixed clock with `page.clock.install`, local server `python3 -m http.server 8765` from the repo). Check money math against a separate Python calculation where it matters, and look at screenshots.
 2. Bump `sw.js` CACHE, add a README line, commit (with the attribution lines), and push to the dev branch.
-3. Summarize in plain language, then ask **"Should I open the pull request so you can merge it?"** Only open it after the user says yes. Use `gh api repos/pannell34/account-dashboard-/pulls -X POST -f title=... -f head=claude/iphone-account-monitor-app-09cezz -f base=main -F body=@file --jq .html_url`. GitHub MCP and `gh pr` don't work here; use `gh api` REST only.
+3. Summarize in plain language, then ask **"Should I open the pull request so you can merge it?"** Only open it after the user says yes. Use `gh api repos/pannell34/account-dashboard-/pulls -X POST -f title=... -f head=<dev branch> -f base=main -F body=@file --jq .html_url`. GitHub MCP and `gh pr` don't work here; use `gh api` REST only.
 4. When the user says "I merged it", wait for the Pages run (`gh api 'repos/pannell34/account-dashboard-/actions/runs?per_page=1'`) to finish successfully. Then tell them to fully close and reopen the app (twice if needed). This container can't reach github.io, so verify the deploy through the API or the `main` contents instead.
 5. Before the next feature, reset the dev branch from `origin/main`.
+
+## Magic Trip (`disney/`)
+- Live at https://pannell34.github.io/account-dashboard-/disney/ once merged. Plain HTML/CSS/JS, no build step, **free: no server, no keys**. Six resorts: `wdw`, `dl`, `dlp`, `tdr`, `hkdl`, `shdr`.
+- `disney/data.js`: `window.MT_DATA` with built-in prices (Dec 2026) per resort: tickets, line-skip, hotels (by category), off-property presets, transfers, dining plans, restaurants (`REST`), seasons (`seasonOf`).
+- `disney/app.js` (one IIFE): trips in `localStorage` `magictrip.v1` (`{v:1, plans, cur, tab}`). `normalize` fills defaults per resort. Math: `calcTickets`, `calcDrive`, `calcFly`, `calcStay(p,'disney'|'off')`, `calcFood(p,'plan'|'own')`, `calcExtras`, `calc`. `render()` builds a tab; `refresh()` updates `[data-out]`/`[data-html]` (registry `HTML`) without redrawing inputs, so taps aren't swallowed.
+- **Prices**: each number is `pick(typed, built-in)` → "✓ Your price" or "Estimate". `links(p, tab)` builds the "Check today's prices" buttons (`HTML.check`): official ticket pages (`TIX_URL`; Hong Kong uses a Google search), Google Maps directions, AAA gas, Google searches for flights/resort/transfers/plans/menus, Booking.com (hotels) and Airbnb (`home`) with dates and party.
+- `disney/sw.js` caches nothing (the user doesn't want offline); it just keeps Net Worth's cache out of `/disney/`.
+- Testing: Playwright iPhone 14 Pro against `python3 -m http.server 8765`; check that no request leaves localhost.
 
 ## Rules the user cares about
 - Never ask for secrets (Plaid keys, Cloudflare token, APP_TOKEN) in chat. They go only into GitHub Secrets. Remind the user not to screenshot secrets.

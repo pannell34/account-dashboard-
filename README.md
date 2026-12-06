@@ -2,6 +2,8 @@
 
 A dark, colorful app for keeping track of all your accounts (Robinhood, banks, 401k, crypto, credit cards, loans) in one place. It runs as a **Progressive Web App**: you add it to your iPhone home screen, it gets its own **$** icon, and it opens full screen like a native app, even offline.
 
+This repo also holds **Magic Trip**, a Disney vacation cost planner. It's a separate home-screen app; see [Magic Trip](#magic-trip--disney-vacation-planner) below.
+
 ## Features
 - **Net worth hero chart.** A glowing gradient area chart. Drag a finger across it to see the value on any date. Ranges: 1W · 1M · 3M · YTD · 1Y · ALL.
 - **Assets / Liabilities / Top mover** tiles.
@@ -77,8 +79,40 @@ Robinhood has no official public API for personal account data, and unofficial o
 ## Backups
 iOS keeps home-screen app data separate from Safari. Use **Settings (gear) → Back up data** now and then. The file can be saved to Files or iCloud Drive.
 
+## Magic Trip — Disney vacation planner
+
+Magic Trip estimates what a whole Disney vacation costs, for any of the six Disney resorts: **Walt Disney World, Disneyland, Disneyland Paris, Tokyo Disney Resort, Hong Kong Disneyland and Shanghai Disney Resort**. It lives in the `disney/` folder and gets its own castle icon on the home screen.
+
+**It's free.** No accounts, no keys, no servers and nothing to pay for. Your trips stay on your phone.
+
+### What it does
+- **Trip**: where, when, how many nights and who's going (adults, kids and babies, who get in free). A countdown with a 16-bit castle and fireworks, a ticket-stub total with the cost per person, **Where the money goes**, and **Saving for it** (how much to put aside each month). Save several trips, copy one to try a change, and share a summary.
+- **Tickets**: park days, ticket type (for example Park Hopper), kids' prices, **Skip the lines** (Lightning Lane or Premier Access, depending on the resort) and photos.
+- **Travel**: **Drive**: gas, tolls, overnight stops, food on the road and wear on the car. **Fly**: fares for each person, checked bags, parking at your home airport and **Airport to hotel**. **Drive or fly?** shows both side by side.
+- **Hotel**: **pick the exact Disney resort** and room type, or stay **Off property** (budget, mid-range or upscale hotel, or a vacation home) with resort fees, parking and getting to the parks. **Disney hotel or nearby?** compares the two.
+- **Food**: the **Disney Dining Plan** (where one is offered), or **Pay as you go** with the actual Disney restaurants you plan to eat at, plus tax and tips. **Dining plan or pay as you go?** compares the two.
+
+### Where the prices come from
+Every price starts as a **built-in estimate** (from December 2026), adjusted for your dates, the season, weekends and your party size.
+
+Disney changes prices by date and demand, so each tab has a **Check today's prices** card. Its buttons open the real price pages for your trip, with your dates and party filled in where the site allows it:
+- **Tickets**: the official Disney ticket page for that resort, and the line-skip prices.
+- **Travel**: Google Maps driving directions from your home city (miles and tolls) and AAA gas prices, or a flight search from your home airport for your dates, and the airport-to-hotel ride.
+- **Hotel**: your Disney resort for your dates, or Booking.com (hotels) or Airbnb (vacation homes) near the parks for your dates.
+- **Food**: the dining plan's price, or restaurant menus. Each restaurant you add also gets its own **Menu and prices** link.
+
+Type what you find into the price box. It's marked **✓ Your price** and used everywhere instead of the estimate. Tap **Use the estimate** to go back.
+
+### Put Magic Trip on your iPhone
+1. In **Safari**, open **https://pannell34.github.io/account-dashboard-/disney/**
+2. Tap **Share → Add to Home Screen → Add**.
+
+Magic Trip doesn't work offline. It always loads the newest version.
+
 ## Local development
 ```sh
-python3 -m http.server 8000   # then open http://localhost:8000
+python3 -m http.server 8000   # then open http://localhost:8000 (Magic Trip: /disney/)
 ```
 Files: `index.html`, `styles.css`, `app.js` (all logic and hand-built SVG charts, no dependencies), `sw.js` (offline cache), `manifest.webmanifest`, `icons/`.
+
+Magic Trip: `disney/index.html`, `disney/app.js` (logic, screens and the price-check links), `disney/data.js` (built-in prices for all six resorts), `disney/styles.css`, `disney/sw.js` (no cache).
