@@ -66,6 +66,8 @@
     'warm_ocean', 'lukewarm_ocean', 'deep_lukewarm_ocean', 'ocean', 'deep_ocean', 'cold_ocean', 'deep_cold_ocean', 'frozen_ocean', 'deep_frozen_ocean'];
   const NETHER_B = ['nether_wastes', 'soul_sand_valley', 'crimson_forest', 'warped_forest', 'basalt_deltas'];
   const END_B = ['the_end', 'end_highlands', 'end_midlands', 'end_barrens', 'small_end_islands'];
+  // Cave biomes (1.18+) are underground: searched at the height where each is most common.
+  const CAVE_Y = { lush_caves: 0, dripstone_caves: 0, deep_dark: -52 };
   const idOf = (name) => +Object.keys(D.biomes).find((id) => D.biomes[id][0] === name || D.biomes[id][1] === name);
   function biomeList(dim) {
     const w = cur(), mc = mcOf(w);
@@ -73,8 +75,8 @@
     if (dim === -1) names = mc >= D.mc['1.16'] ? NETHER_B : ['nether_wastes'];
     else if (dim === 1) names = END_B;
     else if (mc >= D.mc['1.18']) {
-      names = MODERN.filter((n) => !(n === 'mangrove_swamp' && mc < D.mc['1.19.2']) && !(n === 'cherry_grove' && mc < D.mc['1.20'])
-        && !(n === 'pale_garden' && mc < D.mc['1.21.4']));
+      names = [...MODERN, ...Object.keys(CAVE_Y)].filter((n) => !(n === 'mangrove_swamp' && mc < D.mc['1.19.2']) && !(n === 'cherry_grove' && mc < D.mc['1.20'])
+        && !(n === 'pale_garden' && mc < D.mc['1.21.4']) && !(n === 'deep_dark' && mc < D.mc['1.19.2']));
     } else {
       const skip = new Set(['the_void', 'dripstone_caves', 'lush_caves', 'deep_dark', 'meadow', 'grove', 'snowy_slopes', 'jagged_peaks',
         'frozen_peaks', 'stony_peaks', 'mangrove_swamp', 'cherry_grove', 'pale_garden', 'seasonal_forest', 'rainforest', 'shrubland',
@@ -201,7 +203,7 @@
   const inflight = new Map(); // key -> engine index
   const scaleFor = (bpp) => (bpp <= 0.75 ? 1 : bpp <= 3 ? 4 : bpp <= 12 ? 16 : bpp <= 40 ? 64 : 256);
 
-  function tileKey(w, dim, s, tx, tz) { return `${worldKey(w, dim)}|${s}|${tx}|${tz}`; }
+  function tileKey(w, dim, s, tx, tz, tag = hlTag(w)) { return `${worldKey(w, dim)}|${s}|${tx}|${tz}|${tag}`; }
 
   function wantTiles(w) {
     const s = scaleFor(view.bpp), span = TILE * s;
@@ -223,8 +225,8 @@
         const job = queue.shift();
         if (tiles.has(job.key) || inflight.has(job.key)) continue;
         inflight.set(job.key, i);
-        const dim = view.dim;
-        e.call('tile', { world: worldMsg(w, dim), scale: job.s, tx: job.tx, tz: job.tz, size: TILE, dim }).then((px) => {
+        const dim = view.dim, h = hlOn(w);
+        e.call('tile', { world: worldMsg(w, dim), scale: job.s, tx: job.tx, tz: job.tz, size: TILE, dim, hl: h ? h.id : -1, y: h ? h.y : null }).then((px) => {
           const c = document.createElement('canvas');
           c.width = TILE; c.height = TILE;
           c.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(px.buffer), TILE, TILE), 0, 0);
@@ -244,8 +246,11 @@
     for (let i = 0; i < arr.length - 400; i++) tiles.delete(arr[i][0]);
   }
 
+  let lastTag = '';
   function drawTiles(w) {
     const list = wantTiles(w);
+    const tagNow = hlTag(w);
+    if (tagNow) lastTag = tagNow;
     const now = performance.now();
     const missing = [];
     ctx.imageSmoothingEnabled = false;
@@ -258,11 +263,12 @@
       if (got) { got.t = now; ctx.drawImage(got.c, X0, Y0, X1 - X0, Y1 - Y0); continue; }
       missing.push(t);
       // stand-in while it loads: a cached tile from another zoom level
-      for (const s2 of [t.s * 4, t.s / 4, t.s * 16]) {
+      const tag = hlTag(w);
+      for (const [s2, tag2] of [[t.s * 4, tag], [t.s / 4, tag], [t.s * 16, tag], [t.s, tag ? '' : lastTag], [t.s * 4, tag ? '' : lastTag]]) {
         if (s2 < 1 || s2 > 256) continue;
         const span2 = TILE * s2;
         const tx2 = Math.floor(t.tx * span / span2), tz2 = Math.floor(t.tz * span / span2);
-        const other = tiles.get(tileKey(w, view.dim, s2, tx2, tz2));
+        const other = tiles.get(tileKey(w, view.dim, s2, tx2, tz2, tag2));
         if (!other || s2 < t.s) continue;
         const f = TILE / (span2 / span);
         const ox = ((t.tx * span - tx2 * span2) / span2) * TILE, oz = ((t.tz * span - tz2 * span2) / span2) * TILE;
@@ -714,24 +720,28 @@
   function renderHome(w) {
     const dim = view.dim, sp = spotOf(w, dim);
     const types = ST.filter((st) => st.dim === dim && stAvailable(w, dim, st));
+    const tabs = [['st', '🏰 Structures'], ['bi', '🌳 Biomes'], ...(dim !== 1 ? [['ore', '💎 Ores']] : [])];
+    let tab = S.homeTab || 'st';
+    if (!tabs.some((t) => t[0] === tab)) tab = 'st';
+    const field = (a, v, ph) => `<div class="xf"><span>${a}</span><div class="xin">
+      <button type="button" class="neg${String(v).startsWith('-') ? ' on' : ''}" data-for="sp${a}" aria-label="Plus or minus for ${a}">+/−</button>
+      <input id="sp${a}" type="text" inputmode="numeric" autocomplete="off" spellcheck="false" value="${v}" placeholder="${ph}"></div></div>`;
+    let content;
+    if (tab === 'bi') content = biomeTabHTML(dim);
+    else if (tab === 'ore') content = `<div class="grid">${oreButtons(w, dim)}</div>
+      <p class="muted small">${dim === 0 ? 'Tap an ore for the best level to dig' + (w.ed === 'java' && mcOf(w) >= D.mc['1.18'] ? ' and the nearest predicted ore spots.' : '.') : 'Tap for the best level to dig.'}</p>`;
+    else content = `<div class="grid">${types.map((st) => `<button class="tbtn" data-t="${st.id}"><span class="ti" style="background:${st.col}">${st.icon}</span><span>${esc(st.short || st.name)}</span></button>`).join('')}
+        ${dim === 0 && w.ed === 'bedrock' ? `<button class="tbtn dim" data-why="sh"><span class="ti" style="background:#3f6b48">👁️</span><span>Stronghold</span></button>` : ''}
+      </div>
+      <p class="muted small">${esc(NOT_FINDABLE)}</p>`;
     body.innerHTML = `
       <div class="spot">
         <div class="spot-h"><b>📍 My spot</b><span class="muted">${DIMS[dim]}${sp.unset ? ' · type where you are' : ''}</span></div>
-        <div class="xyz">
-          <label>X<input id="spX" type="number" inputmode="numeric" value="${sp.unset ? '' : sp.x}" placeholder="0"></label>
-          <label>Y<input id="spY" type="number" inputmode="numeric" value="${sp.unset ? '' : sp.y}" placeholder="64"></label>
-          <label>Z<input id="spZ" type="number" inputmode="numeric" value="${sp.unset ? '' : sp.z}" placeholder="0"></label>
-        </div>
+        <div class="xyz">${field('X', sp.unset ? '' : sp.x, '0')}${field('Y', sp.unset ? '' : sp.y, '64')}${field('Z', sp.unset ? '' : sp.z, '0')}</div>
         ${dim !== 1 ? `<div class="portal muted">${dim === 0 ? 'In the Nether this is' : 'In the Overworld this is'} <b id="portalXZ"></b></div>` : ''}
       </div>
-      <h3>Find the nearest…</h3>
-      <div class="grid">${types.map((st) => `<button class="tbtn" data-t="${st.id}"><span class="ti" style="background:${st.col}">${st.icon}</span><span>${esc(st.short || st.name)}</span></button>`).join('')}
-        ${dim === 0 && w.ed === 'bedrock' ? `<button class="tbtn dim" data-why="sh"><span class="ti" style="background:#3f6b48">👁️</span><span>Stronghold</span></button>` : ''}
-      </div>
-      ${dim === 0 || dim === -1 ? `<h3>Ores</h3><div class="grid">${oreButtons(w, dim)}</div>` : ''}
-      <h3>Biomes</h3>
-      <button class="btn wide" id="pBiomes">🌳 Find a biome…</button>
-      <p class="muted small">${esc(NOT_FINDABLE)}</p>`;
+      <div class="seg tabs" role="tablist">${tabs.map(([k, t]) => `<button role="tab" data-tab="${k}" class="${k === tab ? 'on' : ''}">${t}</button>`).join('')}</div>
+      <div class="tabbody">${content}</div>`;
     const upd = () => {
       const x = parseInt($('#spX').value, 10), y = parseInt($('#spY').value, 10), z = parseInt($('#spZ').value, 10);
       const p = spotOf(w, dim);
@@ -746,7 +756,26 @@
       el.textContent = dim === 0 ? `X ${fmt(Math.floor(p.x / 8))}, Z ${fmt(Math.floor(p.z / 8))}` : `X ${fmt(p.x * 8)}, Z ${fmt(p.z * 8)}`;
     };
     portalText();
-    ['#spX', '#spY', '#spZ'].forEach((s) => $(s).addEventListener('input', upd));
+    // whole numbers only; a minus sign (typed, pasted or from the +/− button) stays in front
+    const clean = (el) => {
+      const v = el.value.replace(/[−–—]/g, '-');
+      const c = (v.trim().startsWith('-') ? '-' : '') + v.replace(/\D/g, '').slice(0, 9);
+      if (c !== el.value) el.value = c;
+      const b = $(`.neg[data-for="${el.id}"]`, body);
+      if (b) b.classList.toggle('on', c.startsWith('-'));
+    };
+    ['#spX', '#spY', '#spZ'].forEach((id) => $(id).addEventListener('input', (e) => { clean(e.target); upd(); }));
+    $$('.neg', body).forEach((b) => {
+      b.addEventListener('pointerdown', (e) => e.preventDefault()); // keep the keyboard open
+      b.addEventListener('mousedown', (e) => e.preventDefault());
+      b.onclick = () => {
+        const el = $('#' + b.dataset.for);
+        el.value = el.value.startsWith('-') ? el.value.slice(1) : '-' + el.value;
+        clean(el); upd();
+        if (document.activeElement !== el && el.value === '-') el.focus();
+      };
+    });
+    $$('.tabs button', body).forEach((b) => { b.onclick = () => { S.homeTab = b.dataset.tab; save(); renderHome(w); }; });
     $$('.tbtn[data-t]', body).forEach((b) => { b.onclick = () => findNearest(ST_BY_ID[+b.dataset.t]); });
     $$('.tbtn[data-ore]', body).forEach((b) => { b.onclick = () => openOre(b.dataset.ore); });
     const sh = $('.tbtn[data-why]', body);
@@ -754,7 +783,7 @@
       <p>Bedrock places strongholds with its own rules, which haven't been published or checked against the game, so Seed Scout doesn't guess.</p>
       <p><b>Easy way:</b> throw an Eye of Ender and follow it. When it falls straight down, dig down there.</p>
       <p>In Java, Seed Scout shows every stronghold.</p>`);
-    $('#pBiomes').onclick = () => biomePicker();
+    if (tab === 'bi') mountBiomeTab();
   }
 
   // ---------- finding ----------
@@ -793,7 +822,7 @@
       <span class="ti" style="background:${it.st ? it.st.col : it.col}">${it.st ? it.st.icon : it.icon}</span>
       <span class="rtext"><b>${esc(name)}</b>
         <span class="xyzline">${coordLine(it.x, yi.v, it.z, it.ore)}</span>
-        <span class="muted">${fmt(di.d)} blocks ${di.name} ${di.d >= 1 ? arrow(di.bearing) : ''}${it.ore && !sp.unset ? (it.y < sp.y - 2 ? ` · ${fmt(sp.y - it.y)} down` : it.y > sp.y + 2 ? ` · ${fmt(it.y - sp.y)} up` : '') : ''}</span></span>
+        <span class="muted">${fmt(di.d)} blocks ${di.name} ${di.d >= 1 ? arrow(di.bearing) : ''}${it.extra ? ` · ${esc(it.extra)}` : ''}${it.ore && !sp.unset ? (it.y < sp.y - 2 ? ` · ${fmt(sp.y - it.y)} down` : it.y > sp.y + 2 ? ` · ${fmt(it.y - sp.y)} up` : '') : ''}</span></span>
     </button>`;
   }
 
@@ -835,7 +864,11 @@
     let title, icon, col, yi;
     if (it.point) { title = it.biomeName || 'This spot'; icon = '📌'; col = '#555'; yi = { v: it.yRaw, t: it.yRaw == null ? '' : 'ground level (approximate)' }; }
     else if (it.ore) { title = it.name; icon = it.icon; col = it.col; yi = { v: it.y, t: it.yNote }; }
-    else if (it.biomeSpot) { title = it.name; icon = '🌳'; col = '#3f8f3a'; yi = { v: it.yRaw, t: 'ground level (approximate)' }; }
+    else if (it.biomeSpot) {
+      title = it.name; icon = it.icon || '🌳'; col = it.col || '#3f8f3a';
+      yi = { v: it.yRaw, t: !it.cave ? 'ground level (approximate)' : it.y0 == null ? 'approximate'
+        : `the top of the ${it.name.toLowerCase()} here (approximate). It goes down to about Y ${fmt(it.y0)}${it.top != null ? `; the ground is at about Y ${fmt(it.top)}` : ''}.` };
+    }
     else { title = placeName(it.st, it.biome, it.flags); icon = it.st.icon; col = it.st.col; yi = yInfo(it.st, it.yRaw); }
     const yTxt = yi.v == null ? '' : plain(yi.v);
     const copy = `${plain(it.x)} ${yTxt || '~'} ${plain(it.z)}`;
@@ -849,6 +882,7 @@
         ${yi.t ? `<p class="muted">Y: ${esc(yi.t)}</p>` : ''}
         <p class="dir">${sp.unset ? 'Set your spot to see how far it is.' : `${fmt(di.d)} blocks ${di.name} of your spot ${di.d >= 1 ? arrow(di.bearing) : ''}`}
           ${!sp.unset && yi.v != null && di.d >= 1 ? `<br><span class="muted">${yi.v > sp.y + 2 ? `${fmt(yi.v - sp.y)} blocks up` : yi.v < sp.y - 2 ? `${fmt(sp.y - yi.v)} blocks down` : 'about your height'}</span>` : ''}</p>
+        ${it.size ? `<p class="muted">Size: ${esc(it.size)}</p>` : ''}
         ${other ? `<p class="muted">${other}</p>` : ''}
         ${it.ore ? `<p class="note">${it.oreNote}</p>` : ''}
         <div class="row">
@@ -863,7 +897,8 @@
       draw();
     };
     $('#iCopy').onclick = () => copyText(copy);
-    $('#iTp').onclick = () => copyText(`/tp @s ${plain(it.x)} ${yTxt || '~'} ${plain(it.z)}`);
+    const tpY = it.cave && it.top != null ? plain(it.top + 1) : yTxt || '~';
+    $('#iTp').onclick = () => copyText(`/tp @s ${plain(it.x)} ${tpY} ${plain(it.z)}`);
     $('#iSpot').onclick = () => {
       const p = spotOf(w, view.dim);
       p.x = Math.round(it.x); p.z = Math.round(it.z); if (yi.v != null) p.y = Math.round(yi.v); p.unset = false;
@@ -892,34 +927,140 @@
   }
 
   // ---------- biome search ----------
-  function biomePicker(filter) {
-    const list = biomeList(view.dim);
-    openSheet(`<h2>Find a biome</h2><input id="bq" type="search" placeholder="Type a biome name" value="${esc(filter || '')}">
-      <div class="blist">${list.map((b) => `<button class="bitem" data-id="${b.id}"><span class="swatch" style="background:${cssColor(b.id)}"></span>${esc(b.label)}</button>`).join('')}</div>`, () => {
-      const q = $('#bq');
-      const apply = () => { const v = q.value.toLowerCase(); $$('.bitem').forEach((b) => { b.hidden = !b.textContent.toLowerCase().includes(v); }); };
-      q.addEventListener('input', apply); apply();
-      $$('.bitem').forEach((b) => { b.onclick = () => { closeSheet(); findBiome(+b.dataset.id); }; });
-    });
-  }
   const cssColor = (id) => { const v = PALETTE[id]; return `rgb(${v & 255},${v >> 8 & 255},${v >> 16 & 255})`; };
+  const BGROUPS = [
+    ['⛏️ Underground (caves)', /caves$|deep_dark/],
+    ['🌊 Oceans, rivers and beaches', /ocean|river|beach|shore/],
+    ['⛰️ Mountains', /peaks|windswept|gravelly|mountain|slopes/],
+    ['❄️ Snowy and icy', /^grove$|snow|ice_|frozen/],
+    ['🏜️ Deserts, savannas and badlands', /desert|savanna|badlands|mesa/],
+    ['🌴 Jungles and swamps', /jungle|bamboo|swamp/],
+    ['🌲 Forests and taiga', /forest|taiga|birch|cherry|pale_garden|wooded/],
+    ['🌾 Plains, meadows and islands', /plains|meadow|mushroom|sunflower/],
+  ];
+  const BICON = { cherry_grove: '🌸', mushroom_fields: '🍄', lush_caves: '🌿', dripstone_caves: '🪨', deep_dark: '🌑', ice_spikes: '🧊',
+    pale_garden: '🤍', bamboo_jungle: '🎋', desert: '🏜️', badlands: '🏜️', eroded_badlands: '🏜️', wooded_badlands: '🏜️', jungle: '🌴',
+    meadow: '🌼', flower_forest: '🌷', sunflower_plains: '🌻', dark_forest: '🌲', swamp: '🐸', mangrove_swamp: '🐸',
+    warm_ocean: '🐠', frozen_ocean: '🧊', deep_frozen_ocean: '🧊', jagged_peaks: '🏔️', frozen_peaks: '🏔️', stony_peaks: '⛰️',
+    nether_wastes: '🔥', crimson_forest: '🍄', warped_forest: '🌀', soul_sand_valley: '💀', basalt_deltas: '🌋',
+    the_end: '🌌', end_highlands: '🌌', end_midlands: '🌌', end_barrens: '🌌', small_end_islands: '🌌' };
+  const keyName = (id) => { const b = D.biomes[id]; return (mcOf(cur()) >= D.mc['1.18'] ? b[0] : b[1]) || b[0]; };
+  function biomeMeta(id) {
+    const n = keyName(id), d = view.dim;
+    const cave = d === 0 && mcOf(cur()) >= D.mc['1.18'] && n in CAVE_Y;
+    return { id, n, label: biomeName(id), icon: BICON[n] || BICON[D.biomes[id][0]] || (d === -1 ? '🔥' : d === 1 ? '🌌' : '🌳'), y: cave ? CAVE_Y[n] : null };
+  }
+  function biomeTabHTML(dim) {
+    const list = biomeList(dim);
+    const btn = (b) => `<button class="bitem" data-id="${b.id}"><span class="swatch" style="background:${cssColor(b.id)}"></span><span>${esc(b.label)}</span></button>`;
+    let groups;
+    if (dim !== 0) groups = [[dim === -1 ? '🔥 Nether biomes' : '🌌 End biomes', list]];
+    else {
+      groups = BGROUPS.map(([t]) => [t, []]);
+      groups.push(['More', []]);
+      for (const b of list) {
+        const n = keyName(b.id);
+        const gi = BGROUPS.findIndex(([, re]) => re.test(n));
+        groups[gi < 0 ? groups.length - 1 : gi][1].push(b);
+      }
+      groups = groups.filter((g) => g[1].length);
+    }
+    return `<input id="bq" type="search" placeholder="Type a biome, like cherry or lush" autocomplete="off" enterkeyhint="search">
+      <p class="muted small bhint">Tap a biome to find the 5 nearest places with it.</p>
+      ${groups.map(([t, items]) => `<section class="bgroup"><h4>${esc(t)}</h4>
+        ${/Underground/.test(t) ? '<p class="muted small">Under the ground. Seed Scout tells you how deep to dig.</p>' : ''}
+        <div class="bgrid">${items.map(btn).join('')}</div></section>`).join('')}
+      <p class="muted small bnone" hidden>No biome with that name here. Check the dimension at the top.</p>`;
+  }
+  function mountBiomeTab() {
+    const q = $('#bq', body);
+    const apply = () => {
+      const v = q.value.trim().toLowerCase();
+      let any = false;
+      $$('.bgroup', body).forEach((g) => {
+        let n = 0;
+        $$('.bitem', g).forEach((b) => { const ok = !v || b.textContent.toLowerCase().includes(v); b.hidden = !ok; n += ok; });
+        g.hidden = !n; any = any || n > 0;
+      });
+      $('.bnone', body).hidden = any;
+    };
+    q.addEventListener('input', apply);
+    q.addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter') return;
+      const b = $$('.bitem', body).find((x) => !x.hidden);
+      if (b) { q.blur(); findBiome(+b.dataset.id); }
+    });
+    $$('.bitem', body).forEach((b) => { b.onclick = () => findBiome(+b.dataset.id); });
+  }
+
+  // How big a patch is, from its 1:16 cells.
+  function sizeText(r) {
+    const across = Math.sqrt(r.cells * 256);
+    const n = across < 100 ? Math.max(20, Math.round(across / 10) * 10) : across < 1000 ? Math.round(across / 50) * 50 : Math.round(across / 100) * 100;
+    if (r.big) return `huge, over ${fmt(n)} blocks across`;
+    return `${across < 60 ? 'small, ' : ''}about ${fmt(n)} blocks across`;
+  }
 
   async function findBiome(id) {
     const w = cur(), sp = spotOf(w, view.dim);
     const token = ++searchToken;
-    const name = biomeName(id);
-    showPanel('results', { title: `Nearest ${name}`, items: [], loading: 'Searching…' });
+    const b = biomeMeta(id);
+    const title = `${b.icon} ${b.label}`;
+    setHighlight(id, b.y);
+    showPanel('results', { title, items: [], loading: 'Searching…' });
     try {
-      const r = await finder.call('findBiome', { world: worldMsg(w, view.dim), biome: id, x: sp.x, z: sp.z, maxR: 16000 },
+      const res = await finder.call('findBiome', { world: worldMsg(w, view.dim), biome: id, x: sp.x, z: sp.z, y: b.y, maxR: 16000, count: 5 },
         (d) => { if (token === searchToken && panelState.kind === 'results') { panelState.loading = `Searching… ${fmt(d)} blocks out`; renderResults(); } });
       if (token !== searchToken) return;
-      if (!r) { showPanel('results', { title: name, items: [], empty: `No ${name} within 16,000 blocks of your spot.` }); return; }
-      const item = { biomeSpot: true, name, icon: '🌳', col: cssColor(id), x: r.x, z: r.z, yRaw: r.y };
-      showPanel('results', { title: `Nearest ${name}`, items: [item] });
-      select(item, true);
+      const items = (res || []).map((r) => ({ biomeSpot: true, bid: id, name: b.label, icon: b.icon, col: cssColor(id), x: r.x, z: r.z,
+        yRaw: r.y, y0: r.y0, y1: r.y1, top: r.top, cave: b.y != null, size: sizeText(r), extra: sizeText(r) }));
+      const note = b.y != null ? `These spots are underground. Each Y is the top of the ${esc(b.label.toLowerCase())} there: dig down from the surface to reach it.` : '';
+      showPanel('results', { title, items, note, empty: items.length ? '' : `No ${b.label} within 16,000 blocks of your spot.`,
+        footer: highlightButton(id), onRender: mountHighlightButton });
+      if (items[0]) select(items[0], true);
     } catch (e) {
-      if (token === searchToken) showPanel('results', { title: name, items: [], empty: 'Something went wrong. Try again.' });
+      if (token === searchToken) showPanel('results', { title, items: [], empty: 'Something went wrong. Try again.' });
     }
+  }
+
+  // "Show only this biome": the map greys out every other biome.
+  const hlOn = (w) => {
+    const h = S.hl;
+    return h && w && h.wid === w.id && h.dim === view.dim && biomeList(view.dim).some((b) => b.id === h.id) ? h : null;
+  };
+  const hlTag = (w) => { const h = hlOn(w); return h ? `hl${h.id}@${h.y == null ? 's' : h.y}` : ''; };
+  function setHighlight(id, y) {
+    const w = cur();
+    S.hl = id == null || !w ? null : { wid: w.id, dim: view.dim, id, y: y == null ? null : y };
+    save(); queue = []; draw(); updateHlChip();
+  }
+  function updateHlChip() {
+    const el = $('#hlChip'), h = hlOn(cur());
+    el.hidden = !h;
+    if (h) {
+      el.innerHTML = `<span class="t"><small>Only showing${h.y != null ? ` · Y ${fmt(h.y)}` : ''}</small><b>${esc(biomeName(h.id))}</b></span><span class="x" aria-hidden="true">✕</span>`;
+      el.setAttribute('aria-label', `Showing only ${biomeName(h.id)} on the map. Tap to show all biomes.`);
+    }
+  }
+  $('#hlChip').onclick = () => {
+    setHighlight(null);
+    if (panelState.kind === 'results' && panelState.onRender === mountHighlightButton) { panelState.footer = highlightButton(panelState.items[0] && panelState.items[0].bid); renderResults(); }
+  };
+  function highlightButton(id) {
+    if (id == null) return '';
+    const h = hlOn(cur());
+    return `<button class="btn wide hlbtn" id="hlBtn" data-id="${id}">🔦 ${h && h.id === id ? 'Show all biomes on the map' : `Show only ${esc(biomeName(id))} on the map`}</button>`;
+  }
+  function mountHighlightButton() {
+    const el = $('#hlBtn', body);
+    if (!el) return;
+    el.onclick = () => {
+      const id = +el.dataset.id, h = hlOn(cur());
+      if (h && h.id === id) setHighlight(null);
+      else setHighlight(id, biomeMeta(id).y);
+      panelState.footer = highlightButton(id);
+      renderResults();
+    };
   }
 
   // ---------- ores ----------
@@ -1111,6 +1252,7 @@
       $('#worldSub').textContent = 'Tap to add your seed';
     }
     setDimButtons();
+    updateHlChip();
     showPanel('home');
     draw();
   }
@@ -1130,7 +1272,7 @@
       else if (view.dim === 1) { const p = w && w.spot && w.spot[dim]; x = p ? p.x : 0; z = p ? p.z : 0; bpp = 4; }
       Object.assign(view, { dim, x, z, bpp });
       sel = null; queue = [];
-      setDimButtons(); rememberView(); showPanel('home'); draw();
+      setDimButtons(); updateHlChip(); rememberView(); showPanel('home'); draw();
     };
   });
 
@@ -1157,7 +1299,8 @@
     <ol class="steps">
       <li><b>Add your world:</b> tap the world name at the top and type the seed. Pick Java or Bedrock and your version.</li>
       <li><b>Type your spot:</b> the X Y Z from the game, in the panel at the bottom. Java: press F3 (or fn+F3). Bedrock: turn on <i>Show coordinates</i> in the world settings.</li>
-      <li><b>Find:</b> tap a structure, like Village. Seed Scout lists the nearest ones with their X Y Z, how far, and which way.</li>
+      <li><b>Find:</b> tap a structure, like Village. Seed Scout lists the nearest ones with their X Y Z, how far, and which way. The <b>Biomes</b> and <b>Ores</b> tabs work the same way.</li>
+      <li><b>Negative numbers:</b> the iPhone number pad has no minus key, so tap <b>+/−</b> next to X, Y or Z.</li>
       <li><b>Explore the map:</b> drag to move, pinch to zoom, tap anything for details. Use the search box for a structure, a biome, an ore, or coordinates.</li>
     </ol>
     <h3>Which way is which?</h3>
@@ -1166,6 +1309,7 @@
     <ul>
       <li>Structures are where the game puts them. A few spots on biome borders can fail in the game.</li>
       <li>Y heights are estimates (marked ≈). Structures underground show their usual depth.</li>
+      <li>Biomes are checked every 16 blocks, so the edges of a biome can be a few blocks off, and very small patches can be missed. Cave biomes (lush caves, dripstone caves, deep dark) are underground, and Seed Scout gives the depth.</li>
       <li>Bedrock: villages, temples, igloos, witch huts and trial chambers have been checked against the real game. The Nether and End follow the same rules but haven't been checked yet.</li>
       <li>Ores (Java 1.18 and newer): ore spots and big iron and copper veins are worked out from the seed, but <b>haven't been checked in the game yet</b>. Dig at one spot first. Bedrock hides where ores go, so it gets the best levels to dig instead.</li>
       <li>Newest versions: Seed Scout uses the 1.21.4 rules for newer updates. If an update changes how worlds are made, some answers may be off.</li>
