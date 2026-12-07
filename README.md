@@ -2,7 +2,7 @@
 
 A dark, colorful app for keeping track of all your accounts (Robinhood, banks, 401k, crypto, credit cards, loans) in one place. It runs as a **Progressive Web App**: you add it to your iPhone home screen, it gets its own **$** icon, and it opens full screen like a native app, even offline.
 
-This repo also holds **Magic Trip**, a Disney vacation cost planner. It's a separate home-screen app; see [Magic Trip](#magic-trip--disney-vacation-planner) below.
+This repo also holds two more home-screen apps: **Magic Trip**, a Disney vacation cost planner (see [Magic Trip](#magic-trip--disney-vacation-planner)), and **Seed Scout**, a Minecraft seed map and structure finder (see [Seed Scout](#seed-scout--minecraft-seed-map)).
 
 ## Features
 - **Net worth hero chart.** A glowing gradient area chart. Drag a finger across it to see the value on any date. Ranges: 1W · 1M · 3M · YTD · 1Y · ALL.
@@ -109,6 +109,34 @@ Type what you find into the price box. It's marked **✓ Your price** and used e
 
 Magic Trip doesn't work offline. It always loads the newest version.
 
+## Seed Scout — Minecraft seed map
+
+Seed Scout is an easier, home-made alternative to Chunkbase. Type in a Minecraft seed and where you're standing, pick a structure, and it lists the nearest ones with their **X Y Z**, how far they are and which way to go. It lives in the `minecraft/` folder and gets its own pixel-map icon.
+
+**It's free.** No accounts, no keys, no servers and no ads. The whole map is worked out on the phone, so it **works offline** after the first visit and your seeds go nowhere.
+
+### What it does
+- **Java and Bedrock**, with a version picker (Java 1.12 to 1.21.4 or newer, Bedrock 1.18 to 1.21.50 or newer). Save several worlds and switch between them.
+- **My spot**: type your X Y Z from the game. It's saved for each world and each dimension, and shows the matching Nether (or Overworld) X and Z for lining up portals (÷8 or ×8).
+- **Find the nearest…** any structure: village, pillager outpost, desert temple, jungle temple, witch hut, igloo, woodland mansion, ocean monument, shipwreck, ocean ruins, buried treasure, ruined portal, trail ruins, ancient city, trial chambers, stronghold (Java), mineshaft, geode, desert well and world spawn (Java). Each result shows X Y Z, the distance, the direction with an arrow, and how far up or down. Buttons copy the X Y Z or a `/tp` command, or make the spot your new "my spot".
+- **Nether and End**: a switch at the top. Nether fortresses, bastions and Nether ruined portals; End cities (Java says which ones have a ship with elytra), with the End's islands drawn on the map.
+- **The map**: biome colors from Minecraft's own world generation. Drag, pinch to zoom, double-tap, and tap anything for details. Layers for every structure, slime chunks and a coordinate grid.
+- **Search box**: type a structure, an ore, a biome (e.g. "cherry grove" finds the nearest one), or coordinates ("100 -250" goes there).
+- **Ores**: a mining guide for both editions (best Y level for diamonds, iron, gold, copper and ancient debris). For **Java 1.18 and newer** it also predicts **diamond, gold, iron and copper spots and big iron and copper veins** near you, and can show them on the map. These predictions **haven't been checked in the game yet**, and the app says so: dig at one spot first. Bedrock hides where ores go, so it gets the guide only.
+- Bedrock strongholds aren't shown, because their rules couldn't be confirmed. The app suggests following an Eye of Ender instead.
+
+### How exact is it?
+- Java structures and biomes come from cubiomes, a widely used open-source library that copies Minecraft's own world generation.
+- Bedrock villages, temples, igloos and witch huts matched positions recorded in the real game exactly, and trial chambers came within a few blocks. Other Bedrock structures follow the same rules but haven't been checked one by one.
+- Heights are estimates (marked ≈). Ore spots are predictions (see above).
+- For versions newer than 1.21.4, Seed Scout uses the 1.21.4 rules.
+
+### Put Seed Scout on your iPhone
+1. In **Safari**, open **https://pannell34.github.io/account-dashboard-/minecraft/**
+2. Tap **Share → Add to Home Screen → Add**.
+
+Not an official Minecraft product. Not approved by or associated with Mojang or Microsoft.
+
 ## Local development
 ```sh
 python3 -m http.server 8000   # then open http://localhost:8000 (Magic Trip: /disney/)
@@ -116,3 +144,5 @@ python3 -m http.server 8000   # then open http://localhost:8000 (Magic Trip: /di
 Files: `index.html`, `styles.css`, `app.js` (all logic and hand-built SVG charts, no dependencies), `sw.js` (offline cache), `manifest.webmanifest`, `icons/`.
 
 Magic Trip: `disney/index.html`, `disney/app.js` (logic, screens and the price-check links), `disney/data.js` (built-in prices for all six resorts), `disney/styles.css`, `disney/sw.js` (no cache).
+
+Seed Scout: `minecraft/index.html`, `minecraft/app.js` (map, finding, worlds, screens), `minecraft/ores.js` (ore spots), `minecraft/worker.js` (runs the engine off the main thread), `minecraft/engine.wasm` (world generation, built from `minecraft/engine/`; see `minecraft/engine/README.md`), `minecraft/data.js` (versions, structures, biome names and colors), `minecraft/sw.js` (offline cache).
