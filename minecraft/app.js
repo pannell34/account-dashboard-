@@ -381,6 +381,9 @@
     const [x0, z0] = toWorld(0, 0), [x1, z1] = toWorld(W, H);
     const CH = 32; // chunks per cached block
     ctx.fillStyle = 'rgba(90, 220, 90, 0.42)';
+    ctx.strokeStyle = 'rgba(20, 110, 30, 0.85)';
+    ctx.lineWidth = Math.max(1, DPR);
+    const outline = 16 / view.bpp >= 6;
     for (let bz = Math.floor(z0 / 16 / CH); bz <= Math.floor(z1 / 16 / CH); bz++) {
       for (let bx = Math.floor(x0 / 16 / CH); bx <= Math.floor(x1 / 16 / CH); bx++) {
         const key = `${worldKey(w, 0)}|${bx}|${bz}`;
@@ -397,6 +400,7 @@
           const [sx, sy] = toScreen((bx * CH + i) * 16, (bz * CH + j) * 16);
           const sz = 16 / view.bpp;
           ctx.fillRect(Math.round(sx * DPR), Math.round(sy * DPR), Math.ceil(sz * DPR), Math.ceil(sz * DPR));
+          if (outline) ctx.strokeRect(Math.round(sx * DPR) + 0.5, Math.round(sy * DPR) + 0.5, Math.ceil(sz * DPR) - 1, Math.ceil(sz * DPR) - 1);
         }
       }
     }
@@ -483,6 +487,15 @@
     if (!sel || sel.st || !('x' in sel)) return;
     const [sx, sy] = toScreen(sel.x, sel.z);
     const X = sx * DPR, Y = sy * DPR;
+    if (sel.slime === 'chunk') {
+      const [ax, ay] = toScreen(sel.cx * 16, sel.cz * 16), sz = 16 / view.bpp * DPR;
+      ctx.lineWidth = 3 * DPR; ctx.strokeStyle = '#f5c542';
+      ctx.strokeRect(ax * DPR, ay * DPR, Math.max(sz, 6 * DPR), Math.max(sz, 6 * DPR));
+    } else if (sel.slime === 'farm') {
+      ctx.lineWidth = 2 * DPR; ctx.strokeStyle = '#f5c542'; ctx.setLineDash([8 * DPR, 6 * DPR]);
+      ctx.beginPath(); ctx.arc(X, Y, sel.radius / view.bpp * DPR, 0, Math.PI * 2); ctx.stroke();
+      ctx.setLineDash([]);
+    }
     ctx.lineWidth = 2 * DPR; ctx.strokeStyle = '#fff';
     ctx.beginPath(); ctx.arc(X, Y, 8 * DPR, 0, Math.PI * 2); ctx.stroke();
     ctx.beginPath(); ctx.moveTo(X - 13 * DPR, Y); ctx.lineTo(X + 13 * DPR, Y); ctx.moveTo(X, Y - 13 * DPR); ctx.lineTo(X, Y + 13 * DPR); ctx.stroke();
@@ -731,6 +744,7 @@
     else if (tab === 'ore') content = `<div class="grid">${oreButtons(w, dim)}</div>
       <p class="muted small">${dim === 0 ? 'Tap an ore for the best level to dig' + (w.ed === 'java' && mcOf(w) >= D.mc['1.18'] ? ' and the nearest predicted ore spots.' : '.') : 'Tap for the best level to dig.'}</p>`;
     else content = `<div class="grid">${types.map((st) => `<button class="tbtn" data-t="${st.id}"><span class="ti" style="background:${st.col}">${st.icon}</span><span>${esc(st.short || st.name)}</span></button>`).join('')}
+        ${dim === 0 ? `<button class="tbtn" data-slime="1"><span class="ti" style="background:#4caf50">🟩</span><span>Slime chunks</span></button>` : ''}
         ${dim === 0 && w.ed === 'bedrock' ? `<button class="tbtn dim" data-why="sh"><span class="ti" style="background:#3f6b48">👁️</span><span>Stronghold</span></button>` : ''}
       </div>
       <p class="muted small">${esc(NOT_FINDABLE)}</p>`;
@@ -778,6 +792,8 @@
     $$('.tabs button', body).forEach((b) => { b.onclick = () => { S.homeTab = b.dataset.tab; save(); renderHome(w); }; });
     $$('.tbtn[data-t]', body).forEach((b) => { b.onclick = () => findNearest(ST_BY_ID[+b.dataset.t]); });
     $$('.tbtn[data-ore]', body).forEach((b) => { b.onclick = () => openOre(b.dataset.ore); });
+    const sl = $('.tbtn[data-slime]', body);
+    if (sl) sl.onclick = () => findSlime();
     const sh = $('.tbtn[data-why]', body);
     if (sh) sh.onclick = () => openSheet(`<h2>👁️ Strongholds in Bedrock</h2>
       <p>Bedrock places strongholds with its own rules, which haven't been published or checked against the game, so Seed Scout doesn't guess.</p>
@@ -821,7 +837,7 @@
     return `<button class="ritem" data-i="${i}">
       <span class="ti" style="background:${it.st ? it.st.col : it.col}">${it.st ? it.st.icon : it.icon}</span>
       <span class="rtext"><b>${esc(name)}</b>
-        <span class="xyzline">${coordLine(it.x, yi.v, it.z, it.ore)}</span>
+        <span class="xyzline">${it.xyzText || coordLine(it.x, yi.v, it.z, it.ore)}</span>
         <span class="muted">${fmt(di.d)} blocks ${di.name} ${di.d >= 1 ? arrow(di.bearing) : ''}${it.extra ? ` · ${esc(it.extra)}` : ''}${it.ore && !sp.unset ? (it.y < sp.y - 2 ? ` · ${fmt(sp.y - it.y)} down` : it.y > sp.y + 2 ? ` · ${fmt(it.y - sp.y)} up` : '') : ''}</span></span>
     </button>`;
   }
@@ -832,7 +848,7 @@
       ${p.loading && !p.items.length ? `<div class="loading"><span class="spin"></span>${esc(p.loading)}</div>` : ''}
       ${p.empty ? `<p class="muted">${esc(p.empty)}</p>` : ''}
       ${p.note ? `<p class="note">${p.note}</p>` : ''}
-      <div class="rlist">${p.items.map((it, i) => itemHTML(it, i, w)).join('')}</div>
+      <div class="rlist">${p.items.map((it, i) => (it.head ? `<h4 class="rsub">${esc(it.head)}</h4>` : '') + itemHTML(it, i, w)).join('')}</div>
       ${p.footer || ''}
       ${p.items.length ? `<p class="muted small">Distances are from your spot (${DIMS[view.dim]}). North is −Z, east is +X.</p>` : ''}`;
     $('#pBack').onclick = () => { sel = null; showPanel('home'); };
@@ -844,7 +860,8 @@
   async function select(it, fly, fromList) {
     sel = it;
     const w = cur();
-    if (fly) flyTo(it.x, it.z, it.ore ? Math.min(view.bpp, 0.75) : Math.min(view.bpp, it.st && it.st.id === 100 ? 4 : 2));
+    if (fly) flyTo(it.x, it.z, it.ore ? Math.min(view.bpp, 0.75) : it.slime ? Math.min(view.bpp, it.slime === 'farm' ? it.radius / 90 : 0.75)
+      : Math.min(view.bpp, it.st && it.st.id === 100 ? 4 : 2));
     draw();
     showPanel('info', { it, back: panelState.kind === 'results' ? { ...panelState } : (panelState.kind === 'info' ? panelState.back : null) });
     // fill in height and biome
@@ -864,6 +881,7 @@
     let title, icon, col, yi;
     if (it.point) { title = it.biomeName || 'This spot'; icon = '📌'; col = '#555'; yi = { v: it.yRaw, t: it.yRaw == null ? '' : 'ground level (approximate)' }; }
     else if (it.ore) { title = it.name; icon = it.icon; col = it.col; yi = { v: it.y, t: it.yNote }; }
+    else if (it.slime) { title = it.name; icon = it.icon; col = it.col; yi = { v: 39, t: it.yNote }; }
     else if (it.biomeSpot) {
       title = it.name; icon = it.icon || '🌳'; col = it.col || '#3f8f3a';
       yi = { v: it.yRaw, t: !it.cave ? 'ground level (approximate)' : it.y0 == null ? 'approximate'
@@ -878,11 +896,13 @@
       <div class="info">
         <div class="ihead"><span class="ti big" style="background:${col}">${icon}</span><div><h2>${esc(title)}</h2>
           ${it.st && it.biome >= 0 && it.st.id !== 5 ? `<span class="muted">${esc(biomeName(it.biome))}</span>` : ''}</div></div>
-        <div class="bigxyz"><span><small>X</small>${fmt(it.x)}</span><span><small>Y</small>${yi.v == null ? '?' : (it.ore ? '' : '≈') + fmt(yi.v)}</span><span><small>Z</small>${fmt(it.z)}</span></div>
+        <div class="bigxyz"><span><small>X</small>${fmt(it.x)}</span><span><small>Y</small>${it.yShow || (yi.v == null ? '?' : (it.ore ? '' : '≈') + fmt(yi.v))}</span><span><small>Z</small>${fmt(it.z)}</span></div>
         ${yi.t ? `<p class="muted">Y: ${esc(yi.t)}</p>` : ''}
         <p class="dir">${sp.unset ? 'Set your spot to see how far it is.' : `${fmt(di.d)} blocks ${di.name} of your spot ${di.d >= 1 ? arrow(di.bearing) : ''}`}
           ${!sp.unset && yi.v != null && di.d >= 1 ? `<br><span class="muted">${yi.v > sp.y + 2 ? `${fmt(yi.v - sp.y)} blocks up` : yi.v < sp.y - 2 ? `${fmt(sp.y - yi.v)} blocks down` : 'about your height'}</span>` : ''}</p>
         ${it.size ? `<p class="muted">Size: ${esc(it.size)}</p>` : ''}
+        ${it.info ? `<p>${it.info}</p>` : ''}
+        ${it.slimeNote ? `<p class="note">${it.slimeNote}</p>` : ''}
         ${other ? `<p class="muted">${other}</p>` : ''}
         ${it.ore ? `<p class="note">${it.oreNote}</p>` : ''}
         <div class="row">
@@ -897,7 +917,8 @@
       draw();
     };
     $('#iCopy').onclick = () => copyText(copy);
-    const tpY = it.cave && it.top != null ? plain(it.top + 1) : yTxt || '~';
+    // underground spots: /tp lands on the ground above, not inside the rock
+    const tpY = (it.cave || it.slime) ? (it.top != null ? plain(it.top + 1) : '~') : yTxt || '~';
     $('#iTp').onclick = () => copyText(`/tp @s ${plain(it.x)} ${tpY} ${plain(it.z)}`);
     $('#iSpot').onclick = () => {
       const p = spotOf(w, view.dim);
@@ -1063,6 +1084,45 @@
     };
   }
 
+  // ---------- slime chunks ----------
+  async function findSlime() {
+    const w = cur();
+    if (!w || view.dim !== 0) return;
+    const sp = spotOf(w, 0), be = w.ed === 'bedrock';
+    const token = ++searchToken;
+    // mobs spawn up to 128 blocks from the player in Java, 44 in Bedrock
+    const radius = be ? 44 : 128;
+    if (!S.slime) { S.slime = true; save(); draw(); }
+    const title = '🟩 Slime chunks';
+    const note = `Slimes spawn in slime chunks <b>below Y 40</b>, in any light. Dig out a big, flat room there and wait nearby.${be ? ' In Bedrock, slime chunks are the same in every world.' : ''} Slime chunks are now shown in green on the map when you zoom in.`;
+    showPanel('results', { title, items: [], loading: 'Searching…' });
+    try {
+      const r = await finder.call('slimeFind', { world: worldMsg(w, 0), x: sp.x, z: sp.z, n: 5, farms: 3, reach: 1000, radius });
+      if (token !== searchToken) return;
+      if (!r) { showPanel('results', { title, items: [], empty: 'Slime chunks are only in the Overworld.' }); return; }
+      const span = (a) => `${fmt(a * 16)} to ${fmt(a * 16 + 15)}`;
+      const base = { icon: '🟩', col: '#4caf50', yShow: '< 40', yNote: 'slimes spawn anywhere below Y 40 in a slime chunk' };
+      const near = r.near.map(([cx, cz], i) => ({ ...base, slime: 'chunk', name: 'Slime chunk', cx, cz, x: cx * 16 + 8, z: cz * 16 + 8,
+        head: i === 0 ? 'Nearest slime chunks' : '', xyzText: `X ${span(cx)} · Z ${span(cz)}`,
+        info: `<b>The whole chunk:</b> X ${span(cx)}, Z ${span(cz)} (chunk ${fmt(cx)}, ${fmt(cz)}).` }));
+      const farms = r.farms.map(([x, z, cnt], i) => ({ ...base, slime: 'farm', icon: '⭐', name: `Farm spot · ${cnt} slime chunks`, x, z, radius,
+        head: i === 0 ? `Best spots for a slime farm (within ${fmt(1000)} blocks)` : '', extra: `${cnt} within ${radius} blocks`,
+        xyzText: `X ${fmt(x)} · Y below 40 · Z ${fmt(z)}`,
+        yNote: 'slimes spawn below Y 40 in the slime chunks around this spot',
+        slimeNote: `<b>${cnt} slime chunks</b> have their middle within ${radius} blocks of this spot (a usual spot has about ${r.usual}). Slimes spawn at least 24 blocks from you and up to ${radius} blocks away${be ? ' (Bedrock)' : ''}, so dig out the slime chunks in that circle below Y 40 and wait here.` }));
+      const items = [...near, ...farms];
+      if (items.length) {
+        const ys = await finder.call('heights', { world: worldMsg(w, 0), pts: items.map((it) => [it.x, it.z]) }).catch(() => []);
+        items.forEach((it, i) => { it.top = ys[i] == null ? null : ys[i]; });
+      }
+      if (token !== searchToken) return;
+      showPanel('results', { title, items, note, empty: items.length ? '' : 'No slime chunks nearby.' });
+      if (items[0]) select(items[0], true);
+    } catch (e) {
+      if (token === searchToken) showPanel('results', { title, items: [], empty: 'Something went wrong. Try again.' });
+    }
+  }
+
   // ---------- ores ----------
   const ORES = [
     { k: 'diamond', name: 'Diamonds', icon: '💎', col: '#36c6d3', dim: 0 },
@@ -1127,6 +1187,7 @@
       if (st.name.toLowerCase().includes(t) || st.k.includes(t.replace(/\s+/g, '_')) || (t.length > 2 && t.endsWith('s') && st.name.toLowerCase().includes(t.slice(0, -1))))
         out.push({ label: `${st.icon} Nearest ${st.name.toLowerCase()}`, run: () => findNearest(st) });
     }
+    if (view.dim === 0 && ('slime chunks'.includes(t) || t.startsWith('slime'))) out.push({ label: '🟩 Slime chunks', run: () => findSlime() });
     for (const o of ORES) {
       if (o.dim !== view.dim) continue;
       if (o.name.toLowerCase().includes(t) || (t.length > 2 && o.name.toLowerCase().startsWith(t.slice(0, 4))))
@@ -1300,6 +1361,7 @@
       <li><b>Add your world:</b> tap the world name at the top and type the seed. Pick Java or Bedrock and your version.</li>
       <li><b>Type your spot:</b> the X Y Z from the game, in the panel at the bottom. Java: press F3 (or fn+F3). Bedrock: turn on <i>Show coordinates</i> in the world settings.</li>
       <li><b>Find:</b> tap a structure, like Village. Seed Scout lists the nearest ones with their X Y Z, how far, and which way. The <b>Biomes</b> and <b>Ores</b> tabs work the same way.</li>
+      <li><b>Slime chunks:</b> in the Structures tab. Seed Scout lists the nearest ones and the best spots for a slime farm, and shows them all in green on the map.</li>
       <li><b>Negative numbers:</b> the iPhone number pad has no minus key, so tap <b>+/−</b> next to X, Y or Z.</li>
       <li><b>Explore the map:</b> drag to move, pinch to zoom, tap anything for details. Use the search box for a structure, a biome, an ore, or coordinates.</li>
     </ol>
