@@ -1,10 +1,10 @@
 # Working notes: where we are
 
-Last updated: Dec 7, 2026. **PRs #1–#22 are merged and live** (#22 = Magic Trip, the free Disney vacation planner at https://pannell34.github.io/account-dashboard-/disney/).
-In progress (on `claude/affectionate-fermat-59aq85`, not merged yet): Hotel tab **Nights at the hotel** stepper and the Disney World hotel link → https://disneyworld.disney.go.com/resorts/ (user's asks, Dec 7, 2026).
+Last updated: Dec 7, 2026. **PRs #1–#23 are merged and live** (#22 = Magic Trip, the free Disney vacation planner at https://pannell34.github.io/account-dashboard-/disney/; #23 = hotel nights stepper + Disney World resorts link).
+Nothing in progress. Dev branch `claude/affectionate-fermat-59aq85` was reset from `origin/main` after #23.
 User's asks for Magic Trip (their words): estimators for "Tickets / Driving cost / Flying airplane cost / Hotel both Disney property and off property", pick the Disney resort, "Disney dining plan or Disney restaurants"; "Disney uses dynamic pricing. I want the app to search the criteria and estimate everything for up to date pricing estimates"; "Parks should include all international parks"; "I'm not concerned with the app working offline. I would want it to default to the most up-to-date pricing information available."; then (Dec 6, 2026) **"I don't want this app to cost anything"**.
 Decision: a paid automatic price search (Anthropic API + a Cloudflare Worker, `prices-worker/`) was built, then **removed** because it cost money. Free AI search options (e.g. Google's free tier) have tiny, unpublished, changing limits, so they weren't used. Instead: built-in estimates + free "Check today's prices" links, and the user types what they find. Don't add anything that costs money without asking.
-Next step: ask "Should I open the pull request so you can merge it?" Earlier, the user was told to add Magic Trip to the home screen and tap each "Check today's prices" button once to confirm it opens the right page (links couldn't be opened from the cloud container).
+Next step: none. Earlier, the user was told to add Magic Trip to the home screen and tap each "Check today's prices" button once to confirm it opens the right page (links couldn't be opened from the cloud container).
 Note: GitHub deletes the dev branch after each merge. Always `git fetch origin main` on its own first (a fetch that names the deleted branch fails and leaves `origin/main` stale), then recreate the branch from `origin/main` and push normally.
 
 ## The project
@@ -48,7 +48,7 @@ Accounts with graphs; liabilities; drag to reorder; collapsible groups; Face ID 
 1. Implement, then test with Playwright on an emulated iPhone 14 Pro (`devices['iPhone 14 Pro']`, fixed clock with `page.clock.install`, local server `python3 -m http.server 8765` from the repo). Check money math against a separate Python calculation where it matters, and look at screenshots.
 2. Bump `sw.js` CACHE, add a README line, commit (with the attribution lines), and push to the dev branch.
 3. Summarize in plain language, then ask **"Should I open the pull request so you can merge it?"** Only open it after the user says yes. Use `gh api repos/pannell34/account-dashboard-/pulls -X POST -f title=... -f head=<dev branch> -f base=main -F body=@file --jq .html_url`. GitHub MCP and `gh pr` don't work here; use `gh api` REST only.
-4. When the user says "I merged it", wait for the Pages run (`gh api 'repos/pannell34/account-dashboard-/actions/runs?per_page=1'`) to finish successfully. Then tell them to fully close and reopen the app (twice if needed). This container can't reach github.io, so verify the deploy through the API or the `main` contents instead.
+4. When the user says "I merged it", wait for the Pages run (`gh api 'repos/pannell34/account-dashboard-/actions/runs?per_page=1'`) to finish successfully. Then tell them to fully close and reopen the app (twice if needed). This container can't reach github.io, so verify the deploy through the API or the `main` contents instead. If the deploy step fails with "No artifacts named github-pages were found" (a temporary GitHub problem, seen after #23), re-run it: `gh api -X POST repos/pannell34/account-dashboard-/actions/runs/<run id>/rerun-failed-jobs`.
 5. Before the next feature, reset the dev branch from `origin/main`.
 
 ## Magic Trip (`disney/`)
