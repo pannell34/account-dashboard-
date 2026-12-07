@@ -55,7 +55,7 @@
         drive: { miles: null, mpg: 25, gas: null, cars: 1, tolls: null, stops: 0, stopRate: 130, food: null, wear: false },
         fly: { fareA: null, fareK: null, bags: 2, bagFee: null, homePark: false, homeRate: 20, to: {}, toCost: null },
       },
-      hotel: { where: 'disney', resort: {}, room: 'std', rooms: 1, rate: null, off: { kind: 'mid', rate: null, fee: null, park: null, clean: null, rooms: 1 } },
+      hotel: { where: 'disney', resort: {}, room: 'std', rooms: 1, nights: null, rate: null, off: { kind: 'mid', rate: null, fee: null, park: null, clean: null, rooms: 1 } },
       dining: { mode: 'own', plan: {}, planA: null, planK: null, style: 'typical', ev: { a: [null, null, null, null], k: [null, null, null, null] }, meals: [] },
       extras: { souv: null, items: [] },
       live: {},
@@ -99,6 +99,8 @@
     if (!rooms(resortOf(p)).some((r) => r.id === h.room)) h.room = 'std';
     h.rooms = clamp(h.rooms, 1, 6);
     h.off.rooms = clamp(h.off.rooms, 1, 6);
+    h.nights = h.nights == null ? null : clamp(h.nights, 1, p.nights);
+    if (h.nights === p.nights) h.nights = null; // null = every night of the trip, and it follows the trip's length
     if (!d.off.some((o) => o.id === h.off.kind)) h.off.kind = 'mid';
     const f = p.dining;
     if (!d.plans.length || !['own', 'plan'].includes(f.mode)) f.mode = 'own';
@@ -142,6 +144,7 @@
   const transferOf = (p) => DEST[p.dest].transfers.find((t) => t.id === p.travel.fly.to[p.dest]) || DEST[p.dest].transfers[0];
   const planOf = (p) => DEST[p.dest].plans.find((x) => x.id === p.dining.plan[p.dest]) || DEST[p.dest].plans[0] || null;
   const typeOf = (p) => DEST[p.dest].tickets.types.find((t) => t.id === p.tickets.type) || DEST[p.dest].tickets.types[0];
+  const hotelNights = (p) => p.hotel.nights ?? p.nights; // nights the hotel estimate covers, from the night you arrive
   const hasCar = (p) => p.travel.mode === 'drive' || transferOf(p).k === 'rental';
   const mealsFor = (p) => p.dining.meals.map((m, i) => ({ m, i, R: REST.find((r) => r.id === m.r) }))
     .filter((x) => x.R && (x.R.dest === p.dest || x.R.dest === 'all'));
@@ -151,15 +154,15 @@
     const [i, why] = seasonOf(parseYmd(p.start), p.dest);
     return { i, why, auto: true };
   }
-  // Average built-in price per night across the stay: each night's season, plus 10% on Friday and Saturday nights
+  // Average built-in price per night across the hotel stay: each night's season, plus 10% on Friday and Saturday nights
   function nightly(p, base, mult) {
-    const forced = p.season === 'auto' ? null : season(p).i, s = parseYmd(p.start);
+    const forced = p.season === 'auto' ? null : season(p).i, s = parseYmd(p.start), nights = hotelNights(p);
     let sum = 0;
-    for (let n = 0; n < p.nights; n++) {
+    for (let n = 0; n < nights; n++) {
       const d = addDays(s, n), i = forced ?? seasonOf(d, p.dest)[0];
       sum += base * mult[i] * (d.getDay() === 5 || d.getDay() === 6 ? 1.1 : 1);
     }
-    return sum / p.nights;
+    return sum / nights;
   }
 
 
@@ -249,7 +252,7 @@
   }
 
   function calcStay(p, where) {
-    const d = DEST[p.dest], n = p.nights, { AK, N } = who(p), car = hasCar(p);
+    const d = DEST[p.dest], n = hotelNights(p), { AK, N } = who(p), car = hasCar(p);
     const cars = p.travel.mode === 'drive' ? p.travel.drive.cars : 1, days = p.tickets.days, out = Lines();
     if (where === 'disney') {
       const h = resortOf(p), r = roomOf(p), rm = p.hotel.rooms;
@@ -530,8 +533,12 @@
   }
 
   function hotelTab(p) {
-    const d = DEST[p.dest];
-    return `${head('Hotel', 'hotel', `${plural(p.nights, 'night')} in ${d.place}`)}
+    const d = DEST[p.dest], hn = hotelNights(p), s = parseYmd(p.start), left = p.nights - hn;
+    const sub = left
+      ? `${fmtDate(s)} – ${fmtDate(addDays(s, hn))}. Your trip is ${plural(p.nights, 'night')}, so ${plural(left, 'night')} ${left === 1 ? "isn't" : "aren't"} counted here.`
+      : `Your whole trip: ${fmtDate(s)} – ${fmtDate(addDays(s, hn))}. To stay longer, add nights on the Trip tab.`;
+    return `${head('Hotel', 'hotel', `${plural(hn, 'night')} in ${d.place}`)}
+    <div class="card"><h2>How long</h2>${stepRow('hotel.nights', 'Nights at the hotel', sub, 1, p.nights, { v: hn })}</div>
     <div data-html="vs-hotel"></div>
     <div data-html="check"></div>
     ${p.hotel.where === 'disney' ? disneyCards(p) : offCards(p)}
@@ -547,7 +554,7 @@
       ${stepRow('hotel.rooms', 'Rooms', `${AK} people need ${Math.ceil(AK / sleeps)}`, 1, 6)}
       <div data-html="roomWarn"></div>
       <div class="mt">${priceBox('hotel.rate', 'Price per night, before tax', (c) => c.dis.rate)}</div>
-      <p class="note">Average of your ${plural(p.nights, 'night')}. Weekends and holidays cost more.</p></div>
+      <p class="note">Average of your ${plural(hotelNights(p), 'night')}. Weekends and holidays cost more.</p></div>
     <div class="card"><h2>Pick a resort</h2><p class="note">Built-in prices per night for your dates, standard room.</p>
       ${groups.map(([cat, hs]) => `<p class="grp c-${cat}"><span class="r-cat">${CAT[cat]}</span></p><div class="resorts">${hs.map((x) => `<button class="resort ${x.id === h.id ? 'on' : ''}" data-resort="${x.id}"><b>${esc(x.n)}</b><small>${esc(x.t)}</small><em>${money(Math.round(nightly(p, x.r, SM[x.c])))}<small>a night</small></em></button>`).join('')}</div>`).join('')}
     </div>`;
@@ -606,7 +613,7 @@
       const sub = {
         tickets: c.tickets.n ? `${c.tickets.n}-day ${typeOf(p).n}` : 'No park days',
         travel: p.travel.mode === 'fly' ? `Flying from ${(p.airport || p.from || 'home').trim()}` : `Driving${p.from.trim() ? ` from ${p.from.trim()}` : ''}`,
-        hotel: p.hotel.where === 'off' ? offOf(p).n : resortOf(p).n,
+        hotel: (p.hotel.where === 'off' ? offOf(p).n : resortOf(p).n) + (hotelNights(p) < p.nights ? ` · ${plural(hotelNights(p), 'night')}` : ''),
         dining: p.dining.mode === 'plan' && c.plan ? c.plan.pl.n : 'Pay as you go',
         extras: 'Souvenirs and more',
       };
@@ -908,10 +915,15 @@
         if (tr.k !== 'free') out.push([`${tr.n}: prices`, G(`${tr.n} from ${d.airport.split(' or ')[0]} to ${d.name} price`)]);
         return out;
       case 'hotel': {
-        if (p.hotel.where === 'disney') { const h = resortOf(p); return [[`${h.n}, your dates`, G(`${h.n} ${d.name} ${dates}`)]]; }
+        const out = addDays(s, hotelNights(p)), stay = `${long(s)} to ${long(out)}`;
+        if (p.hotel.where === 'disney') {
+          if (p.dest === 'wdw') return [['Disney World resorts: official prices', 'https://disneyworld.disney.go.com/resorts/']];
+          const h = resortOf(p);
+          return [[`${h.n}, your dates`, G(`${h.n} ${d.name} ${stay}`)]];
+        }
         const o = offOf(p), ss = enc(d.name);
-        if (o.id === 'home') return [[`${o.n}s, your dates`, `https://www.airbnb.com/s/${ss}/homes?checkin=${ymd(s)}&checkout=${ymd(e)}&adults=${A}&children=${K}&infants=${B}`]];
-        return [['Hotels nearby, your dates', `https://www.booking.com/searchresults.html?ss=${ss}&checkin=${ymd(s)}&checkout=${ymd(e)}&group_adults=${A}&group_children=${K}${'&age=8'.repeat(K)}&no_rooms=${p.hotel.off.rooms}`]];
+        if (o.id === 'home') return [[`${o.n}s, your dates`, `https://www.airbnb.com/s/${ss}/homes?checkin=${ymd(s)}&checkout=${ymd(out)}&adults=${A}&children=${K}&infants=${B}`]];
+        return [['Hotels nearby, your dates', `https://www.booking.com/searchresults.html?ss=${ss}&checkin=${ymd(s)}&checkout=${ymd(out)}&group_adults=${A}&group_children=${K}${'&age=8'.repeat(K)}&no_rooms=${p.hotel.off.rooms}`]];
       }
       case 'dining': {
         const pl = planOf(p);

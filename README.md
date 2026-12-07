@@ -89,7 +89,7 @@ Magic Trip estimates what a whole Disney vacation costs, for any of the six Disn
 - **Trip**: where, when, how many nights and who's going (adults, kids and babies, who get in free). A countdown with a 16-bit castle and fireworks, a ticket-stub total with the cost per person, **Where the money goes**, and **Saving for it** (how much to put aside each month). Save several trips, copy one to try a change, and share a summary.
 - **Tickets**: park days, ticket type (for example Park Hopper), kids' prices, **Skip the lines** (Lightning Lane or Premier Access, depending on the resort) and photos.
 - **Travel**: **Drive**: gas, tolls, overnight stops, food on the road and wear on the car. **Fly**: fares for each person, checked bags, parking at your home airport and **Airport to hotel**. **Drive or fly?** shows both side by side.
-- **Hotel**: **pick the exact Disney resort** and room type, or stay **Off property** (budget, mid-range or upscale hotel, or a vacation home) with resort fees, parking and getting to the parks. **Disney hotel or nearby?** compares the two.
+- **Hotel**: **Nights at the hotel** sets how many nights the hotel estimate covers (from the night you arrive; it starts at your whole trip). **Pick the exact Disney resort** and room type, or stay **Off property** (budget, mid-range or upscale hotel, or a vacation home) with resort fees, parking and getting to the parks. **Disney hotel or nearby?** compares the two.
 - **Food**: the **Disney Dining Plan** (where one is offered), or **Pay as you go** with the actual Disney restaurants you plan to eat at, plus tax and tips. **Dining plan or pay as you go?** compares the two.
 
 ### Where the prices come from
@@ -98,7 +98,7 @@ Every price starts as a **built-in estimate** (from December 2026), adjusted for
 Disney changes prices by date and demand, so each tab has a **Check today's prices** card. Its buttons open the real price pages for your trip, with your dates and party filled in where the site allows it:
 - **Tickets**: the official Disney ticket page for that resort, and the line-skip prices.
 - **Travel**: Google Maps driving directions from your home city (miles and tolls) and AAA gas prices, or a flight search from your home airport for your dates, and the airport-to-hotel ride.
-- **Hotel**: your Disney resort for your dates, or Booking.com (hotels) or Airbnb (vacation homes) near the parks for your dates.
+- **Hotel**: for Disney World resorts, Disney's official resorts page (https://disneyworld.disney.go.com/resorts/); for other Disney resorts, a search for that hotel on your hotel dates; off property, Booking.com (hotels) or Airbnb (vacation homes) near the parks for your hotel dates.
 - **Food**: the dining plan's price, or restaurant menus. Each restaurant you add also gets its own **Menu and prices** link.
 
 Type what you find into the price box. It's marked **✓ Your price** and used everywhere instead of the estimate. Tap **Use the estimate** to go back.
