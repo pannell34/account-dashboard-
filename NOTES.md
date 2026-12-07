@@ -1,10 +1,10 @@
 # Working notes: where we are
 
 Last updated: Dec 7, 2026. **PRs #1–#24 are merged and live** (#22 = Magic Trip, the free Disney vacation planner at https://pannell34.github.io/account-dashboard-/disney/; #23 = hotel nights stepper + Disney World resorts link; #24 = Food tab **Days of eating** stepper).
-In progress (on `claude/intelligent-einstein-pzpiv6`, not merged yet): **Seed Scout**, a free Minecraft seed map in `minecraft/` (see its section below).
+In progress (on `claude/intelligent-einstein-pzpiv6`, PR #25, not merged yet): **Seed Scout**, a free Minecraft seed map in `minecraft/` (see its section below).
 User's asks for Seed Scout (their words): "Build an app that lives on my iPhone like the ones we have done. Make sure it doesn't cost anything to run. I want to be able to input a Minecraft seed, and then put in a set of coordinates then a structure... shows me the nearest XYZ coordinate of that village... a map that I can search and scroll through... The website that does this currently is chunk base, but we want a version that we can use on our own at our home. That's a little easier to navigate"; edition: "Both"; "We want more than just villages we want to be able to search all Minecraft structures."; "Also include finding the nearest diamond, iron, copper, gold vein."
 Decisions: ores = "Java ore spots + guide" (Java 1.18+ predicted spots and big veins, clearly labeled as not checked in the game; Bedrock gets the mining guide only). Testing with Mojang's official servers = **No** (don't download them or accept Mojang's EULA for the user). Ore spots stay unconfirmed until the user checks one in their own world.
-Next step: ask "Should I open the pull request so you can merge it?" After merging, ask the user to dig at one predicted diamond or iron vein spot in a Java world and say whether it was there.
+Next step: **PR #25 is open** (user said yes, Dec 7, 2026); wait for "I merged it". After merging, ask the user to dig at one predicted diamond or iron vein spot in a Java world and say whether it was there.
 Earlier (Magic Trip): a paid automatic price search was built, then **removed** because it cost money. **"I don't want this app to cost anything"**: don't add anything that costs money without asking.
 Note: GitHub deletes the dev branch after each merge. Always `git fetch origin main` on its own first (a fetch that names the deleted branch fails and leaves `origin/main` stale), then recreate the branch from `origin/main` and push normally.
 
