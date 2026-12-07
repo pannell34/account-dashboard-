@@ -49,7 +49,7 @@
     return {
       id: uid(), name: 'My Disney trip', dest: 'wdw', start: ymd(s), nights: 5, adults: 2, kids: 2, babies: 0,
       season: 'auto', saved: null, from: '', airport: '',
-      tickets: { type: 'base', days: 4, priceA: null, priceK: null, llDays: 0, llPrice: null, sp: 0, spPrice: null, photo: false, photoPrice: null },
+      tickets: { type: 'base', days: 4, adults: null, kids: null, priceA: null, priceK: null, llDays: 0, llPrice: null, sp: 0, spPrice: null, photo: false, photoPrice: null },
       travel: {
         mode: 'drive',
         drive: { miles: null, mpg: 25, gas: null, cars: 1, tolls: null, stops: 0, stopRate: 130, food: null, wear: false },
@@ -84,6 +84,10 @@
     p.babies = clamp(p.babies, 0, 6);
     if (!['auto', 'value', 'regular', 'peak', 'holiday'].includes(p.season)) p.season = 'auto';
     const t = p.tickets;
+    for (const k of ['adults', 'kids']) {
+      t[k] = t[k] == null ? null : clamp(t[k], 0, p[k]);
+      if (t[k] === p[k]) t[k] = null; // null = everyone going gets a ticket, and it follows Who's going
+    }
     t.days = clamp(t.days, 0, Math.min(d.tickets.maxDays, p.nights + 1));
     if (!d.tickets.types.some((x) => x.id === t.type)) t.type = 'base';
     t.llDays = d.ll.multi ? clamp(t.llDays, 0, t.days) : 0;
@@ -148,6 +152,7 @@
   const typeOf = (p) => DEST[p.dest].tickets.types.find((t) => t.id === p.tickets.type) || DEST[p.dest].tickets.types[0];
   const hotelNights = (p) => p.hotel.nights ?? p.nights; // nights the hotel estimate covers, from the night you arrive
   const foodDays = (p) => p.dining.days ?? p.nights + 1;  // days the food estimate covers, from the day you arrive
+  const tixWho = (p) => { const A = p.tickets.adults ?? p.adults, K = p.tickets.kids ?? p.kids; return { A, K, AK: A + K }; }; // people who need park tickets
   const planNights = (p) => Math.max(1, foodDays(p) - 1);  // dining plans are priced per night: 6 days of eating = 5 nights
   const hasCar = (p) => p.travel.mode === 'drive' || transferOf(p).k === 'rental';
   const mealsFor = (p) => p.dining.meals.map((m, i) => ({ m, i, R: REST.find((r) => r.id === m.r) }))
@@ -190,7 +195,7 @@
   }
 
   function calcTickets(p) {
-    const d = DEST[p.dest], T = d.tickets, t = p.tickets, n = t.days, { A, K, AK } = who(p), ty = typeOf(p);
+    const d = DEST[p.dest], T = d.tickets, t = p.tickets, n = t.days, { A, K, AK } = tixWho(p), ty = typeOf(p);
     let est = 0;
     if (n) {
       const si = season(p).i;
@@ -207,8 +212,8 @@
       out.add(`Adults × ${A}`, A * a.v, `${n}-day ${ty.n} · ${money(a.v)} each · ${srcTxt(a)}`);
       out.add(`Kids ${d.ages.kid} × ${K}`, K * k.v, `${money(k.v)} each · ${srcTxt(k)}`);
     }
-    if (mp && t.llDays) out.add(d.ll.multi.n, AK * t.llDays * mp.v, `${AK} people × ${plural(t.llDays, 'day')} × ${money2(mp.v)} · ${srcTxt(mp)}`);
-    if (t.sp) out.add(d.ll.single.n, AK * t.sp * sp.v, `${AK} people × ${plural(t.sp, 'ride')} × ${money2(sp.v)} · ${srcTxt(sp)}`);
+    if (mp && t.llDays) out.add(d.ll.multi.n, AK * t.llDays * mp.v, `${plural(AK, 'person', 'people')} × ${plural(t.llDays, 'day')} × ${money2(mp.v)} · ${srcTxt(mp)}`);
+    if (t.sp) out.add(d.ll.single.n, AK * t.sp * sp.v, `${plural(AK, 'person', 'people')} × ${plural(t.sp, 'ride')} × ${money2(sp.v)} · ${srcTxt(sp)}`);
     if (ph && t.photo) out.add(d.photo.n, ph.v, 'For the whole family');
     return { total: out.total, lines: out.ls, a, k, mp, sp, ph, est, n };
   }
@@ -479,15 +484,19 @@
   }
 
   function ticketsTab(p) {
-    const d = DEST[p.dest], T = d.tickets, t = p.tickets, max = Math.min(T.maxDays, p.nights + 1);
+    const d = DEST[p.dest], T = d.tickets, t = p.tickets, max = Math.min(T.maxDays, p.nights + 1), tw = tixWho(p), all = who(p).AK;
     return `${head('Tickets', 'tickets', d.parks.join(' · '))}
+    <div class="card"><h2>Who needs tickets</h2>
+      ${stepRow('tickets.adults', 'Adults', `Ages ${d.ages.adult} · ${p.adults} going`, 0, p.adults, { v: tw.A })}${p.kids ? stepRow('tickets.kids', 'Kids', `Ages ${d.ages.kid} · ${p.kids} going`, 0, p.kids, { v: tw.K }) : ''}
+      <p class="note">${tw.AK < all ? `${plural(tw.AK, 'ticket')} for the ${plural(all, 'person', 'people')} going.` : 'A ticket for everyone going.'} Tap − for anyone who won't need one, like an annual passholder. To add people, change Who's going on the Trip tab.</p>
+    </div>
     <div data-html="check"></div>
     <div class="card"><h2>Park days</h2>${stepRow('tickets.days', 'Days in the parks', `Up to ${max} for this trip`, 0, max)}
       ${T.types.length > 1
     ? `<p class="lbl">Ticket type</p><div class="opts">${T.types.map((x) => opt('tickets.type', x.id, x.n, x.d, x.add && t.days && x.add[t.days] ? `+${money(Math.round((x.add[t.days] || 0) * (1 + T.tax)))}<small>a ticket</small>` : '', t.type === x.id)).join('')}</div>`
     : `<p class="note">${esc(T.types[0].d)}</p>`}
     </div>
-    ${t.days ? `<div class="card"><h2>Ticket prices</h2><div class="grid2">${priceBox('tickets.priceA', `Adult (${d.ages.adult})`, (c) => c.tickets.a)}${p.kids ? priceBox('tickets.priceK', `Kid (${d.ages.kid})`, (c) => c.tickets.k) : ''}</div>
+    ${t.days && tw.AK ? `<div class="card"><h2>Ticket prices</h2><div class="grid2">${tw.A ? priceBox('tickets.priceA', `Adult (${d.ages.adult})`, (c) => c.tickets.a) : ''}${tw.K ? priceBox('tickets.priceK', `Kid (${d.ages.kid})`, (c) => c.tickets.k) : ''}</div>
       <p class="note">For the whole ${t.days}-day ticket, tax included. ${esc(d.ages.baby)}: free.</p></div>` : ''}
     <div class="card"><h2>Skip the lines</h2>
       ${d.ll.multi ? stepRow('tickets.llDays', d.ll.multi.n, `${esc(d.ll.multi.d)} Days you'll buy it.`, 0, t.days) : ''}
@@ -620,7 +629,7 @@
     breakdown(p, c) {
       const parts = PARTS.map(([k, l, col]) => [k, l, col, c[k].total]), tot = c.total || 1;
       const sub = {
-        tickets: c.tickets.n ? `${c.tickets.n}-day ${typeOf(p).n}` : 'No park days',
+        tickets: (c.tickets.n ? `${c.tickets.n}-day ${typeOf(p).n}` : 'No park days') + (tixWho(p).AK < who(p).AK ? ` · ${plural(tixWho(p).AK, 'ticket')}` : ''),
         travel: p.travel.mode === 'fly' ? `Flying from ${(p.airport || p.from || 'home').trim()}` : `Driving${p.from.trim() ? ` from ${p.from.trim()}` : ''}`,
         hotel: (p.hotel.where === 'off' ? offOf(p).n : resortOf(p).n) + (hotelNights(p) < p.nights ? ` · ${plural(hotelNights(p), 'night')}` : ''),
         dining: (p.dining.mode === 'plan' && c.plan ? c.plan.pl.n : 'Pay as you go') + (foodDays(p) < p.nights + 1 ? ` · ${plural(foodDays(p), 'day')}` : ''),
@@ -935,8 +944,13 @@
         return [['Hotels nearby, your dates', `https://www.booking.com/searchresults.html?ss=${ss}&checkin=${ymd(s)}&checkout=${ymd(out)}&group_adults=${A}&group_children=${K}${'&age=8'.repeat(K)}&no_rooms=${p.hotel.off.rooms}`]];
       }
       case 'dining': {
-        const pl = planOf(p);
-        if (d.plans.length && p.dining.mode === 'plan' && pl) return [[`${pl.n} prices`, G(`${pl.n} price ${s.getFullYear()}`)]];
+        const pl = planOf(p), plan = d.plans.length && p.dining.mode === 'plan' && pl;
+        if (p.dest === 'wdw') {
+          return plan
+            ? [['Disney World dining plans: official prices', 'https://disneyworld.disney.go.com/dining/plans/']]
+            : [['Disney World restaurants and menus', 'https://disneyworld.disney.go.com/dining/']];
+        }
+        if (plan) return [[`${pl.n} prices`, G(`${pl.n} price ${s.getFullYear()}`)]];
         return [[`${d.short} restaurant menus`, G(`${d.name} restaurant menus prices`)]];
       }
       default: return [];
