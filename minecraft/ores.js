@@ -6,7 +6,7 @@
   const A = window.SeedScout;
   if (!A) return;
 
-  const ORE_COL = { diamond: '#36c6d3', gold: '#f2c230', iron: '#e2c3a8', copper: '#e07b45' };
+  const ORE_COL = { diamond: '#36c6d3', gold: '#f2c230', iron: '#e2c3a8', copper: '#e07b45', coal: '#1c1c1c', redstone: '#ff3434', lapis: '#3d6cff' };
   const SRC = {
     1: { name: 'Diamond blob', note: 'A small diamond blob. Diamonds touching air are often removed, so some may be missing.' },
     2: { name: 'Diamond blob (medium)', note: 'A medium diamond blob. Diamonds touching air are often removed, so some may be missing.' },
@@ -18,6 +18,13 @@
     8: { name: 'Iron blob (small)', note: 'A small iron blob.' },
     9: { name: 'Copper blob', note: 'A copper blob.' },
     10: { name: 'Copper blob (big)', note: 'A big copper blob, in a dripstone cave.' },
+    11: { name: 'Iron blob (high up)', note: 'An iron blob high up inside a mountain.' },
+    12: { name: 'Coal blob (high up)', note: 'A coal blob high up inside a mountain.' },
+    13: { name: 'Coal blob', note: 'A coal blob. Coal touching air is sometimes removed.' },
+    14: { name: 'Redstone blob', note: 'A redstone blob.' },
+    15: { name: 'Redstone blob (deep)', note: 'A deep redstone blob, near the bottom of the world.' },
+    16: { name: 'Lapis blob', note: 'A lapis blob.' },
+    17: { name: 'Buried lapis', note: 'A buried lapis blob: only the lapis with no air next to it is kept, so dig in, don\'t look for it in a cave.' },
   };
   const WARN = '⚠️ <b>Predicted, not yet checked in the game.</b> Seed Scout works these out from how Minecraft is understood to place ores. Try one spot first: if the ore is there, the others should be right too. Caves, lakes and other ores can take a spot\'s place.';
 
@@ -47,7 +54,7 @@
   let token = 0;
   // Called when an ore button is tapped. Returns false to show only the guide.
   window.findOre = function (w, o) {
-    if (!available(w) || o.dim !== 0) return false;
+    if (!available(w) || o.dim !== 0 || !o.spots) return false;
     const sp = A.spotOf(w, 0);
     const my = ++token;
     A.S.oreLayer = o.k; A.save(); A.draw();
@@ -83,7 +90,7 @@
     const k = A.S.oreLayer;
     if (!k || !available(w) || A.view.dim !== 0 || A.view.bpp > MAX_BPP) return;
     const o = A.ORES.find((x) => x.k === k);
-    if (!o) return;
+    if (!o || !o.spots) return;
     const ctx = A.ctx, DPR = A.DPR, bpp = A.view.bpp;
     const [x0, z0] = A.toWorld(0, 0), [x1, z1] = A.toWorld(A.W, A.H);
     const span = 16 * BLOCK;
@@ -120,7 +127,7 @@
           ctx.beginPath();
           ctx.moveTo(X, Y - r); ctx.lineTo(X + r, Y); ctx.lineTo(X, Y + r); ctx.lineTo(X - r, Y); ctx.closePath();
           ctx.fillStyle = col; ctx.fill();
-          ctx.lineWidth = 1.5 * DPR; ctx.strokeStyle = 'rgba(0,0,0,.7)'; ctx.stroke();
+          ctx.lineWidth = 1.5 * DPR; ctx.strokeStyle = k === 'coal' ? 'rgba(255,255,255,.85)' : 'rgba(0,0,0,.7)'; ctx.stroke();
           const row = [bx0, by0, bz0, got.blobs[i + 3], got.blobs[i + 4]];
           A.addHit({ it: blobItem(o, row), sx, sy, r: 10 });
         }
@@ -133,7 +140,7 @@
     if (A.view.dim !== 0) return '';
     if (!available(w)) return '';
     const cur = A.S.oreLayer || '';
-    const opts = [['', 'Off'], ...A.ORES.filter((o) => o.dim === 0).map((o) => [o.k, `${o.icon} ${o.name}`])];
+    const opts = [['', 'Off'], ...A.ORES.filter((o) => o.dim === 0 && o.spots).map((o) => [o.k, `${o.icon} ${o.name}`])];
     return `<label class="lrow"><span class="ti" style="background:#36c6d3">💎</span><span>Ore spots<small>Predicted, not checked in the game · zoom in close</small></span>
       <select id="lOre" class="orepick">${opts.map(([v, t]) => `<option value="${v}" ${v === cur ? 'selected' : ''}>${t}</option>`).join('')}</select></label>`;
   };

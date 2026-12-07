@@ -742,7 +742,7 @@
     let content;
     if (tab === 'bi') content = biomeTabHTML(dim);
     else if (tab === 'ore') content = `<div class="grid">${oreButtons(w, dim)}</div>
-      <p class="muted small">${dim === 0 ? 'Tap an ore for the best level to dig' + (w.ed === 'java' && mcOf(w) >= D.mc['1.18'] ? ' and the nearest predicted ore spots.' : '.') : 'Tap for the best level to dig.'}</p>`;
+      <p class="muted small">${dim === 0 ? 'Tap an ore for the best level to dig' + (w.ed === 'java' && mcOf(w) >= D.mc['1.18'] ? ' and the nearest predicted ore spots (all but emeralds).' : '.') : 'Tap for the best level to dig.'}</p>`;
     else content = `<div class="grid">${types.map((st) => `<button class="tbtn" data-t="${st.id}"><span class="ti" style="background:${st.col}">${st.icon}</span><span>${esc(st.short || st.name)}</span></button>`).join('')}
         ${dim === 0 ? `<button class="tbtn" data-slime="1"><span class="ti" style="background:#4caf50">🟩</span><span>Slime chunks</span></button>` : ''}
         ${dim === 0 && w.ed === 'bedrock' ? `<button class="tbtn dim" data-why="sh"><span class="ti" style="background:#3f6b48">👁️</span><span>Stronghold</span></button>` : ''}
@@ -1124,12 +1124,20 @@
   }
 
   // ---------- ores ----------
+  // Every ore in the game. spots: Seed Scout can predict where they are
+  // (Java 1.18 and newer, see ores.js); the rest get the mining guide only.
   const ORES = [
-    { k: 'diamond', name: 'Diamonds', icon: '💎', col: '#36c6d3', dim: 0 },
-    { k: 'iron', name: 'Iron', icon: '🔩', col: '#c9a58a', dim: 0 },
-    { k: 'gold', name: 'Gold', icon: '🪙', col: '#e8c030', dim: 0 },
-    { k: 'copper', name: 'Copper', icon: '🟧', col: '#d27a4a', dim: 0 },
+    { k: 'diamond', name: 'Diamonds', icon: '💎', col: '#36c6d3', dim: 0, spots: true },
+    { k: 'iron', name: 'Iron', icon: '🔩', col: '#c9a58a', dim: 0, spots: true },
+    { k: 'gold', name: 'Gold', icon: '🪙', col: '#e8c030', dim: 0, spots: true },
+    { k: 'copper', name: 'Copper', icon: '🟧', col: '#d27a4a', dim: 0, spots: true },
+    { k: 'coal', name: 'Coal', icon: '⚫', col: '#8d8d8d', dim: 0, spots: true },
+    { k: 'redstone', name: 'Redstone', icon: '🔴', col: '#8f2a2a', dim: 0, spots: true },
+    { k: 'lapis', name: 'Lapis lazuli', icon: '🔵', col: '#3459c4', dim: 0, spots: true },
+    { k: 'emerald', name: 'Emeralds', one: 'emerald', icon: '🟢', col: '#1f8f4e', dim: 0 },
     { k: 'debris', name: 'Ancient debris', icon: '🟫', col: '#6b4a3a', dim: -1 },
+    { k: 'quartz', name: 'Nether quartz', icon: '⚪', col: '#8b3a32', dim: -1 },
+    { k: 'nether_gold', name: 'Nether gold', icon: '🟡', col: '#a0522d', dim: -1 },
   ];
   function oreButtons(w, dim) {
     return ORES.filter((o) => o.dim === dim && !k_unavailable(w, o)).map((o) => `<button class="tbtn" data-ore="${o.k}"><span class="ti" style="background:${o.col}">${o.icon}</span><span>${esc(o.name)}</span></button>`).join('');
@@ -1140,14 +1148,26 @@
     iron: { best: 16, range: 'Y −64 to 72, and high mountains up to 320', tips: ['Dig at <b>Y 16</b> for regular iron.', 'Mountain peaks have lots of iron near <b>Y 232</b>.', 'Big iron veins (raw iron blocks in tuff) run between Y −60 and −8.'] },
     gold: { best: -16, range: 'Y −64 to 32 (badlands: up to 256)', tips: ['Dig at <b>Y −16</b>.', 'Badlands (mesa) biomes have extra gold from Y 32 up to 256, often right in the walls.'] },
     copper: { best: 48, range: 'Y −16 to 112', tips: ['Dig at <b>Y 48</b>.', 'Dripstone caves have extra copper.', 'Big copper veins (raw copper blocks in granite) run between Y 0 and 50.'] },
+    coal: { best: 96, range: 'Y 0 to 320', tips: ['Dig at <b>Y 96</b>, or anywhere above Y 136 inside a mountain: mountains are full of coal.', 'Coal is the most common ore, so look along cliffs and cave walls before you dig.', 'There is almost none below Y 0.'] },
+    redstone: { best: -59, range: 'Y −64 to 15', tips: ['Dig at <b>Y −59</b>: the deeper you go, the more redstone there is.', 'Diamonds are at the same level, so you can look for both.'] },
+    lapis: { best: 0, range: 'Y −64 to 64', tips: ['Dig at <b>Y 0</b>.', 'A lot of lapis is buried: it only forms where nothing next to it is air, so tunnels through solid stone find more than caves do.'] },
+    emerald: { best: 232, range: 'Y −16 to 320, in mountain biomes only', tips: ['Emeralds only form in mountain biomes: meadows, groves, snowy slopes, the peaks, windswept hills and cherry groves. The 🌳 Biomes tab finds the nearest one.', 'The higher you go, up to <b>Y 232</b>, the more emeralds there are: dig into the tallest peak you can find.', 'Emerald ore comes one or two blocks at a time.', 'Villagers trade emeralds too.'] },
     debris: { best: 15, range: 'Y 8 to 119 in the Nether', tips: ['Dig at <b>Y 15</b> in the Nether.', 'Bed explosions or TNT clear lots of netherrack fast (beds explode in the Nether, so stand back).', 'Ancient debris never generates touching air, so tunnels find more than caves do.'] },
+    quartz: { best: 15, range: 'Y 10 to 117 in the Nether', tips: ['Quartz is all through the Nether\'s netherrack: every level from Y 10 to 117 has the same amount.', 'Basalt deltas have twice as much.', 'At <b>Y 15</b> you can look for ancient debris at the same time.'] },
+    nether_gold: { best: 15, range: 'Y 10 to 117 in the Nether', tips: ['Nether gold is all through the netherrack: every level from Y 10 to 117 has the same amount.', 'Basalt deltas have twice as much.', 'It drops gold nuggets (nine make a gold ingot).', 'Piglins that see you mine it get angry, even if you wear gold.'] },
   };
   const GUIDE_OLD = {
     diamond: { best: 11, range: 'Y 1 to 16', tips: ['Dig at <b>Y 11</b>, just above the lava lakes at Y 10.'] },
     iron: { best: 40, range: 'Y 1 to 63', tips: ['Iron is common anywhere below Y 64; around <b>Y 40</b> is good.'] },
     gold: { best: 20, range: 'Y 1 to 32 (badlands: up to 79)', tips: ['Dig between Y 5 and <b>Y 29</b>.', 'Badlands have extra gold up to Y 79.'] },
     copper: { best: 48, range: 'Y 0 to 96 (1.17)', tips: ['Copper was added in 1.17; dig at <b>Y 48</b>.'] },
+    coal: { best: 45, range: 'Y 0 to 127', tips: ['Coal is at every level up to Y 127; around <b>Y 45</b> there is plenty of stone to dig through.', 'Look along cliffs and cave walls before you dig.'] },
+    redstone: { best: 11, range: 'Y 1 to 15', tips: ['Dig at <b>Y 11</b>, just above the lava lakes at Y 10, where you can find diamonds too.'] },
+    lapis: { best: 15, range: 'Y 0 to 30', tips: ['Dig at <b>Y 15</b>: lapis gets rarer the further you are from it.'] },
+    emerald: { best: 16, range: 'Y 4 to 31, in mountain biomes only', tips: ['Emeralds only form in mountain (extreme hills) biomes, one block at a time.', 'Every level from Y 4 to 31 has the same amount, so <b>Y 16</b> is as good as any.', 'Villagers trade emeralds too.'] },
     debris: { best: 15, range: 'Y 8 to 119 in the Nether', tips: ['Dig at <b>Y 15</b> in the Nether.'] },
+    quartz: { best: 15, range: 'Y 10 to 117 in the Nether', tips: ['Quartz is all through the Nether\'s netherrack: every level from Y 10 to 117 has the same amount.'] },
+    nether_gold: { best: 15, range: 'Y 10 to 117 in the Nether', tips: ['Nether gold is all through the netherrack: every level from Y 10 to 117 has the same amount.', 'It drops gold nuggets (nine make a gold ingot).', 'Piglins that see you mine it get angry, even if you wear gold.'] },
   };
   function guideFor(w, k) { return (mcOf(w) >= D.mc['1.18'] ? GUIDE_NEW : GUIDE_OLD)[k]; }
 
@@ -1159,11 +1179,13 @@
   }
   function guideHTML(w, o, g) {
     if (k_unavailable(w, o)) return `<p class="muted">${o.name} isn't in Minecraft ${esc(verLabel(w))}.</p>`;
+    const noSpots = w.ed === 'java' && mcOf(w) >= D.mc['1.18'] && o.dim === 0 && !o.spots;
     return `<div class="guide"><div class="gbest"><small>Best level to dig</small><b>Y ${fmt(g.best)}</b><span class="muted">Found ${esc(g.range)}</span></div>
       <ul>${g.tips.map((t) => `<li>${t}</li>`).join('')}</ul>
+      ${noSpots ? `<p class="muted small">Seed Scout can't point at exact ${esc(o.one || o.name.toLowerCase())} spots yet, only the best level.</p>` : ''}
       ${w.ed === 'bedrock' && o.k !== 'debris' ? '<p class="muted small">Bedrock places each ore with its own hidden random numbers, so no app can point at the exact blocks. These levels are the same in Java and Bedrock.</p>' : ''}</div>`;
   }
-  const k_unavailable = (w, o) => o.k === 'copper' && mcOf(w) < D.mc['1.17'] || o.k === 'debris' && mcOf(w) < D.mc['1.16'];
+  const k_unavailable = (w, o) => o.k === 'copper' && mcOf(w) < D.mc['1.17'] || (o.k === 'debris' || o.k === 'nether_gold') && mcOf(w) < D.mc['1.16'];
 
   // ---------- search box ----------
   const q = $('#q'), sugg = $('#sugg');
@@ -1189,7 +1211,7 @@
     }
     if (view.dim === 0 && ('slime chunks'.includes(t) || t.startsWith('slime'))) out.push({ label: '🟩 Slime chunks', run: () => findSlime() });
     for (const o of ORES) {
-      if (o.dim !== view.dim) continue;
+      if (o.dim !== view.dim || k_unavailable(w, o)) continue;
       if (o.name.toLowerCase().includes(t) || (t.length > 2 && o.name.toLowerCase().startsWith(t.slice(0, 4))))
         out.push({ label: `${o.icon} ${o.name}`, run: () => openOre(o.k) });
     }

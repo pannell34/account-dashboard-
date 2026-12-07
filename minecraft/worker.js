@@ -348,7 +348,7 @@ function avail() {
 
 // ---------- ores (Java 1.18+, predictions: see engine/ores.c) ----------
 
-const ORE_KIND = { diamond: 1, gold: 2, iron: 3, copper: 4 };
+const ORE_KIND = { diamond: 1, gold: 2, iron: 3, copper: 4, coal: 5, redstone: 6, lapis: 7 };
 let oreKey = '', oreOk = false;
 function oreReady() {
   if (oreKey !== worldKey) {
@@ -368,7 +368,7 @@ function oreChunk(kind, cx, cz) {
 
 // For the map: every spot in a block of chunks.
 function oreArea({ kind, cx0, cz0, w, h }) {
-  if (!oreReady()) return null;
+  if (!oreReady() || !ORE_KIND[kind]) return null;
   const k = ORE_KIND[kind], blobs = [], veins = [];
   for (let cz = cz0; cz < cz0 + h; cz++) for (let cx = cx0; cx < cx0 + w; cx++) {
     const a = oreChunk(k, cx, cz);
@@ -384,7 +384,7 @@ function oreArea({ kind, cx0, cz0, w, h }) {
 // Nearest spots to (x, y, z): blobs, and big veins (one per vein, at its
 // block nearest to you). Searches chunk rings outwards.
 function oreNearest({ kind, x, y, z, nBlobs = 5, nVeins = 3, blobR = 400, veinR = 1200 }, progress) {
-  if (!oreReady()) return null;
+  if (!oreReady() || !ORE_KIND[kind]) return null;
   const k = ORE_KIND[kind], hasVeins = k === 3 || k === 4;
   const pcx = Math.floor(x / 16), pcz = Math.floor(z / 16);
   const blobs = [], veins = [];
