@@ -1,10 +1,10 @@
 # Working notes: where we are
 
-Last updated: Dec 7, 2026. **PRs #1–#23 are merged and live** (#22 = Magic Trip, the free Disney vacation planner at https://pannell34.github.io/account-dashboard-/disney/; #23 = hotel nights stepper + Disney World resorts link).
-In progress (on `claude/affectionate-fermat-59aq85`, not merged yet): Food tab **Days of eating** stepper, the same idea as the hotel nights (user's ask, Dec 7, 2026: "Need to do the same feature for dining").
+Last updated: Dec 7, 2026. **PRs #1–#24 are merged and live** (#22 = Magic Trip, the free Disney vacation planner at https://pannell34.github.io/account-dashboard-/disney/; #23 = hotel nights stepper + Disney World resorts link; #24 = food days stepper).
+Nothing in progress. Dev branch `claude/affectionate-fermat-59aq85` was reset from `origin/main` after #24. Offered (not asked for yet): point the Food tab's Disney World link to Disney's own dining page, like the hotel link.
 User's asks for Magic Trip (their words): estimators for "Tickets / Driving cost / Flying airplane cost / Hotel both Disney property and off property", pick the Disney resort, "Disney dining plan or Disney restaurants"; "Disney uses dynamic pricing. I want the app to search the criteria and estimate everything for up to date pricing estimates"; "Parks should include all international parks"; "I'm not concerned with the app working offline. I would want it to default to the most up-to-date pricing information available."; then (Dec 6, 2026) **"I don't want this app to cost anything"**.
 Decision: a paid automatic price search (Anthropic API + a Cloudflare Worker, `prices-worker/`) was built, then **removed** because it cost money. Free AI search options (e.g. Google's free tier) have tiny, unpublished, changing limits, so they weren't used. Instead: built-in estimates + free "Check today's prices" links, and the user types what they find. Don't add anything that costs money without asking.
-Next step: ask "Should I open the pull request so you can merge it?" Earlier, the user was told to add Magic Trip to the home screen and tap each "Check today's prices" button once to confirm it opens the right page (links couldn't be opened from the cloud container).
+Next step: none. Earlier, the user was told to add Magic Trip to the home screen and tap each "Check today's prices" button once to confirm it opens the right page (links couldn't be opened from the cloud container).
 Note: GitHub deletes the dev branch after each merge. Always `git fetch origin main` on its own first (a fetch that names the deleted branch fails and leaves `origin/main` stale), then recreate the branch from `origin/main` and push normally.
 
 ## The project
