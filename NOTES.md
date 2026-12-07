@@ -1,10 +1,10 @@
 # Working notes: where we are
 
-Last updated: Dec 6, 2026. **PRs #1–#21 are merged and live** (#21 = Cash Check headline is margin/short at the Apple Card payment).
-In progress: **Magic Trip**, a new Disney vacation cost planner (separate PWA in `disney/`). Built and tested on branch `claude/affectionate-fermat-59aq85`; not merged yet.
+Last updated: Dec 7, 2026. **PRs #1–#22 are merged and live** (#22 = Magic Trip, the free Disney vacation planner at https://pannell34.github.io/account-dashboard-/disney/).
+In progress (on `claude/affectionate-fermat-59aq85`, not merged yet): Hotel tab **Nights at the hotel** stepper and the Disney World hotel link → https://disneyworld.disney.go.com/resorts/ (user's asks, Dec 7, 2026).
 User's asks for Magic Trip (their words): estimators for "Tickets / Driving cost / Flying airplane cost / Hotel both Disney property and off property", pick the Disney resort, "Disney dining plan or Disney restaurants"; "Disney uses dynamic pricing. I want the app to search the criteria and estimate everything for up to date pricing estimates"; "Parks should include all international parks"; "I'm not concerned with the app working offline. I would want it to default to the most up-to-date pricing information available."; then (Dec 6, 2026) **"I don't want this app to cost anything"**.
 Decision: a paid automatic price search (Anthropic API + a Cloudflare Worker, `prices-worker/`) was built, then **removed** because it cost money. Free AI search options (e.g. Google's free tier) have tiny, unpublished, changing limits, so they weren't used. Instead: built-in estimates + free "Check today's prices" links, and the user types what they find. Don't add anything that costs money without asking.
-Next step: ask "Should I open the pull request so you can merge it?"
+Next step: ask "Should I open the pull request so you can merge it?" Earlier, the user was told to add Magic Trip to the home screen and tap each "Check today's prices" button once to confirm it opens the right page (links couldn't be opened from the cloud container).
 Note: GitHub deletes the dev branch after each merge. Always `git fetch origin main` on its own first (a fetch that names the deleted branch fails and leaves `origin/main` stale), then recreate the branch from `origin/main` and push normally.
 
 ## The project
@@ -55,7 +55,8 @@ Accounts with graphs; liabilities; drag to reorder; collapsible groups; Face ID 
 - Live at https://pannell34.github.io/account-dashboard-/disney/ once merged. Plain HTML/CSS/JS, no build step, **free: no server, no keys**. Six resorts: `wdw`, `dl`, `dlp`, `tdr`, `hkdl`, `shdr`.
 - `disney/data.js`: `window.MT_DATA` with built-in prices (Dec 2026) per resort: tickets, line-skip, hotels (by category), off-property presets, transfers, dining plans, restaurants (`REST`), seasons (`seasonOf`).
 - `disney/app.js` (one IIFE): trips in `localStorage` `magictrip.v1` (`{v:1, plans, cur, tab}`). `normalize` fills defaults per resort. Math: `calcTickets`, `calcDrive`, `calcFly`, `calcStay(p,'disney'|'off')`, `calcFood(p,'plan'|'own')`, `calcExtras`, `calc`. `render()` builds a tab; `refresh()` updates `[data-out]`/`[data-html]` (registry `HTML`) without redrawing inputs, so taps aren't swallowed.
-- **Prices**: each number is `pick(typed, built-in)` → "✓ Your price" or "Estimate". `links(p, tab)` builds the "Check today's prices" buttons (`HTML.check`): official ticket pages (`TIX_URL`; Hong Kong uses a Google search), Google Maps directions, AAA gas, Google searches for flights/resort/transfers/plans/menus, Booking.com (hotels) and Airbnb (`home`) with dates and party.
+- **Hotel nights**: `p.hotel.nights` (null = the whole trip, follows the trip's length; `normalize` clamps it to 1…trip nights and turns "all nights" back into null). `hotelNights(p)` feeds `nightly()` (built-in average over those nights from arrival), `calcStay`, the Hotel tab and the hotel links' checkout date. Ticket days, food and rides to the parks still use the whole trip.
+- **Prices**: each number is `pick(typed, built-in)` → "✓ Your price" or "Estimate". `links(p, tab)` builds the "Check today's prices" buttons (`HTML.check`): official ticket pages (`TIX_URL`; Hong Kong uses a Google search), Disney World resorts → https://disneyworld.disney.go.com/resorts/ (user's choice, for every WDW Disney hotel), Google Maps directions, AAA gas, Google searches for flights/resort/transfers/plans/menus, Booking.com (hotels) and Airbnb (`home`) with dates and party.
 - `disney/sw.js` caches nothing (the user doesn't want offline); it just keeps Net Worth's cache out of `/disney/`.
 - Testing: Playwright iPhone 14 Pro against `python3 -m http.server 8765`; check that no request leaves localhost.
 
