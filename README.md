@@ -90,7 +90,7 @@ Magic Trip estimates what a whole Disney vacation costs, for any of the six Disn
 - **Tickets**: park days, ticket type (for example Park Hopper), kids' prices, **Skip the lines** (Lightning Lane or Premier Access, depending on the resort) and photos.
 - **Travel**: **Drive**: gas, tolls, overnight stops, food on the road and wear on the car. **Fly**: fares for each person, checked bags, parking at your home airport and **Airport to hotel**. **Drive or fly?** shows both side by side.
 - **Hotel**: **Nights at the hotel** sets how many nights the hotel estimate covers (from the night you arrive; it starts at your whole trip). **Pick the exact Disney resort** and room type, or stay **Off property** (budget, mid-range or upscale hotel, or a vacation home) with resort fees, parking and getting to the parks. **Disney hotel or nearby?** compares the two.
-- **Food**: the **Disney Dining Plan** (where one is offered), or **Pay as you go** with the actual Disney restaurants you plan to eat at, plus tax and tips. **Dining plan or pay as you go?** compares the two.
+- **Food**: **Days of eating** sets how many days the food estimate covers (from the day you arrive; it starts at your whole trip, counting the days you arrive and leave). The **Disney Dining Plan** (where one is offered, priced per night: 6 days of eating = 5 nights), or **Pay as you go** with the actual Disney restaurants you plan to eat at, plus tax and tips. **Dining plan or pay as you go?** compares the two.
 
 ### Where the prices come from
 Every price starts as a **built-in estimate** (from December 2026), adjusted for your dates, the season, weekends and your party size.
