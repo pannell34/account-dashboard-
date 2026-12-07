@@ -56,7 +56,7 @@
         fly: { fareA: null, fareK: null, bags: 2, bagFee: null, homePark: false, homeRate: 20, to: {}, toCost: null },
       },
       hotel: { where: 'disney', resort: {}, room: 'std', rooms: 1, nights: null, rate: null, off: { kind: 'mid', rate: null, fee: null, park: null, clean: null, rooms: 1 } },
-      dining: { mode: 'own', plan: {}, planA: null, planK: null, style: 'typical', ev: { a: [null, null, null, null], k: [null, null, null, null] }, meals: [] },
+      dining: { mode: 'own', days: null, plan: {}, planA: null, planK: null, style: 'typical', ev: { a: [null, null, null, null], k: [null, null, null, null] }, meals: [] },
       extras: { souv: null, items: [] },
       live: {},
     };
@@ -104,6 +104,8 @@
     if (!d.off.some((o) => o.id === h.off.kind)) h.off.kind = 'mid';
     const f = p.dining;
     if (!d.plans.length || !['own', 'plan'].includes(f.mode)) f.mode = 'own';
+    f.days = f.days == null ? null : clamp(f.days, 1, p.nights + 1);
+    if (f.days === p.nights + 1) f.days = null; // null = every day of the trip, and it follows the trip's length
     if (d.plans.length && !d.plans.some((x) => x.id === f.plan[p.dest])) f.plan[p.dest] = d.plans[Math.min(1, d.plans.length - 1)].id;
     if (!STYLES.some((s) => s[0] === f.style)) f.style = 'typical';
     for (const k of ['a', 'k']) f.ev[k] = [0, 1, 2, 3].map((i) => (Array.isArray(f.ev[k]) && f.ev[k][i] != null ? f.ev[k][i] : null));
@@ -145,6 +147,8 @@
   const planOf = (p) => DEST[p.dest].plans.find((x) => x.id === p.dining.plan[p.dest]) || DEST[p.dest].plans[0] || null;
   const typeOf = (p) => DEST[p.dest].tickets.types.find((t) => t.id === p.tickets.type) || DEST[p.dest].tickets.types[0];
   const hotelNights = (p) => p.hotel.nights ?? p.nights; // nights the hotel estimate covers, from the night you arrive
+  const foodDays = (p) => p.dining.days ?? p.nights + 1;  // days the food estimate covers, from the day you arrive
+  const planNights = (p) => Math.max(1, foodDays(p) - 1);  // dining plans are priced per night: 6 days of eating = 5 nights
   const hasCar = (p) => p.travel.mode === 'drive' || transferOf(p).k === 'rental';
   const mealsFor = (p) => p.dining.meals.map((m, i) => ({ m, i, R: REST.find((r) => r.id === m.r) }))
     .filter((x) => x.R && (x.R.dest === p.dest || x.R.dest === 'all'));
@@ -288,7 +292,7 @@
   }
 
   function calcFood(p, mode) {
-    const d = DEST[p.dest], { A, K } = who(p), n = p.nights, days = n + 1, f = p.dining;
+    const d = DEST[p.dest], { A, K } = who(p), days = foodDays(p), n = planNights(p), f = p.dining;
     const tax = d.foodTax / 100, tip = d.tip / 100, out = Lines();
     if (mode === 'plan') {
       const pl = planOf(p);
@@ -572,7 +576,12 @@
 
   function diningTab(p) {
     const d = DEST[p.dest], mode = d.plans.length ? p.dining.mode : 'own';
-    return `${head('Food', 'dining', `${plural(p.nights + 1, 'day')} of eating`)}
+    const fd = foodDays(p), all = p.nights + 1, left = all - fd, s = parseYmd(p.start);
+    const sub = left
+      ? `${fd === 1 ? fmtDate(s) : `${fmtDate(s)} – ${fmtDate(addDays(s, fd - 1))}`}. Your trip has ${plural(all, 'day')}, so ${plural(left, 'day')} ${left === 1 ? "isn't" : "aren't"} counted here.`
+      : `Your whole trip: ${fmtDate(s)} – ${fmtDate(addDays(s, fd - 1))}, counting the days you arrive and leave. To eat for more days, add nights on the Trip tab.`;
+    return `${head('Food', 'dining', `${plural(fd, 'day')} of eating`)}
+    <div class="card"><h2>How long</h2>${stepRow('dining.days', 'Days of eating', sub, 1, all, { v: fd })}</div>
     ${d.plans.length ? '<div data-html="vs-dining"></div>' : `<p class="note">${esc(d.planNote)}</p>`}
     <div data-html="check"></div>
     ${mode === 'plan' ? planCards(p) : ownCards(p)}
@@ -582,7 +591,7 @@
     const d = DEST[p.dest], pl = planOf(p);
     return `<div class="card"><h2>Which plan?</h2><div class="opts">${d.plans.map((x) => opt(`dining.plan.${p.dest}`, x.id, x.n, x.d, '', x.id === pl.id)).join('')}</div><p class="note">${esc(d.planNote)}</p></div>
     <div class="card"><h2>Plan price</h2><div class="grid2">${priceBox('dining.planA', `Adult (${d.ages.adult}), a night`, (c) => c.plan.pa, { cents: true })}${p.kids ? priceBox('dining.planK', `Kid (${d.ages.kid}), a night`, (c) => c.plan.pk, { cents: true }) : ''}</div>
-      <p class="note">Character meals and sit-down restaurants use the plan's table-service credits.</p></div>`;
+      <p class="note">Plans are priced per night: ${plural(foodDays(p), 'day')} of eating counts as ${plural(planNights(p), 'night')}. Character meals and sit-down restaurants use the plan's table-service credits.</p></div>`;
   }
   function ownCards(p) {
     const ms = mealsFor(p);
@@ -614,7 +623,7 @@
         tickets: c.tickets.n ? `${c.tickets.n}-day ${typeOf(p).n}` : 'No park days',
         travel: p.travel.mode === 'fly' ? `Flying from ${(p.airport || p.from || 'home').trim()}` : `Driving${p.from.trim() ? ` from ${p.from.trim()}` : ''}`,
         hotel: (p.hotel.where === 'off' ? offOf(p).n : resortOf(p).n) + (hotelNights(p) < p.nights ? ` · ${plural(hotelNights(p), 'night')}` : ''),
-        dining: p.dining.mode === 'plan' && c.plan ? c.plan.pl.n : 'Pay as you go',
+        dining: (p.dining.mode === 'plan' && c.plan ? c.plan.pl.n : 'Pay as you go') + (foodDays(p) < p.nights + 1 ? ` · ${plural(foodDays(p), 'day')}` : ''),
         extras: 'Souvenirs and more',
       };
       return `<div class="bar">${parts.map(([, , col, t]) => (t > 0 ? `<i style="width:${((t / tot) * 100).toFixed(2)}%;background:${col}"></i>` : '')).join('')}</div>` +
