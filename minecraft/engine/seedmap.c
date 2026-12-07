@@ -55,20 +55,22 @@ EXPORT("sm_free") void sm_free(void *p) { free(p); }
 
 /* ---------- biomes ---------- */
 
-// The height surface biomes are read at, in the units of the given scale.
+// The height surface biomes are read at. cubiomes counts height in blocks at
+// scale 1 and in 1:4 units at every other scale. From 1.18 the top of the
+// world is used, so caves underneath don't show through.
 static int surface_y(int scale)
 {
-    if (g_dim != DIM_OVERWORLD || g_mc < MC_1_18) return 63 / (scale ? scale : 1);
-    int y = 320 / (scale ? scale : 1);
-    return y < 1 ? 1 : y;
+    if (g_dim != DIM_OVERWORLD || g_mc < MC_1_18) return scale == 1 ? 63 : 63 / 4;
+    return scale == 1 ? 320 : 320 / 4;
 }
 
 // Fills out[w*h] with biome ids of the area (x, z, w, h in units of 'scale':
-// 1, 4, 16, 64 or 256 blocks). Returns 0 on success.
-EXPORT("sm_biomes")
-int sm_biomes(int scale, int x, int z, int w, int h, int *out)
+// 1, 4, 16, 64 or 256 blocks) at height y (blocks at scale 1, else 1:4
+// units; the cave biomes of 1.18 and newer are underground). 0 on success.
+EXPORT("sm_biomes_y")
+int sm_biomes_y(int scale, int x, int z, int w, int h, int y, int *out)
 {
-    Range r = { scale, x, z, w, h, surface_y(scale), 1 };
+    Range r = { scale, x, z, w, h, y, 1 };
     size_t need = getMinCacheSize(&g, scale, w, 1, h);
     int *tmp = out;
     if (need > (size_t)w * h)
@@ -85,13 +87,21 @@ int sm_biomes(int scale, int x, int z, int w, int h, int *out)
     return err;
 }
 
+// The same at the surface.
+EXPORT("sm_biomes")
+int sm_biomes(int scale, int x, int z, int w, int h, int *out)
+{
+    return sm_biomes_y(scale, x, z, w, h, surface_y(scale), out);
+}
+
 EXPORT("sm_biome_at")
 int sm_biome_at(int x, int z)
 {
     return getBiomeAt(&g, 4, x >> 2, surface_y(4), z >> 2);
 }
 
-/* Biome inside the ground (1.18+ has cave biomes), for ores.c. */
+/* Biome inside the ground (1.18+ has cave biomes), in blocks. */
+EXPORT("sm_biome3d")
 int sm_biome3d(int x, int y, int z)
 {
     return getBiomeAt(&g, 4, x >> 2, y >> 2, z >> 2);

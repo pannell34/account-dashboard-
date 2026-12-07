@@ -117,8 +117,10 @@ Seed Scout is an easier, home-made alternative to Chunkbase. Type in a Minecraft
 
 ### What it does
 - **Java and Bedrock**, with a version picker (Java 1.12 to 1.21.4 or newer, Bedrock 1.18 to 1.21.50 or newer). Save several worlds and switch between them.
-- **My spot**: type your X Y Z from the game. It's saved for each world and each dimension, and shows the matching Nether (or Overworld) X and Z for lining up portals (÷8 or ×8).
+- **My spot**: type your X Y Z from the game. The iPhone number pad has no minus key, so each box has a **+/−** button for negative numbers. It's saved for each world and each dimension, and shows the matching Nether (or Overworld) X and Z for lining up portals (÷8 or ×8).
+- **Three tabs** under My spot: **Structures**, **Biomes** and **Ores**.
 - **Find the nearest…** any structure: village, pillager outpost, desert temple, jungle temple, witch hut, igloo, woodland mansion, ocean monument, shipwreck, ocean ruins, buried treasure, ruined portal, trail ruins, ancient city, trial chambers, stronghold (Java), mineshaft, geode, desert well and world spawn (Java). Each result shows X Y Z, the distance, the direction with an arrow, and how far up or down. Buttons copy the X Y Z or a `/tp` command, or make the spot your new "my spot".
+- **Biomes** (its own tab): every biome of your version, in groups (caves, oceans, mountains, snowy, deserts, jungles, forests, plains), with a box to type a name. Tap one to get the **5 nearest separate places** with it: X Y Z, distance, direction and roughly how big each patch is. **Cave biomes** (lush caves, dripstone caves, deep dark; 1.18 and newer) are found underground, with how deep to dig. The map greys out every other biome so the one you picked stands out (tap ✕ on the label to show all biomes again).
 - **Nether and End**: a switch at the top. Nether fortresses, bastions and Nether ruined portals; End cities (Java says which ones have a ship with elytra), with the End's islands drawn on the map.
 - **The map**: biome colors from Minecraft's own world generation. Drag, pinch to zoom, double-tap, and tap anything for details. Layers for every structure, slime chunks and a coordinate grid.
 - **Search box**: type a structure, an ore, a biome (e.g. "cherry grove" finds the nearest one), or coordinates ("100 -250" goes there).
@@ -129,6 +131,7 @@ Seed Scout is an easier, home-made alternative to Chunkbase. Type in a Minecraft
 - Java structures and biomes come from cubiomes, a widely used open-source library that copies Minecraft's own world generation.
 - Bedrock villages, temples, igloos and witch huts matched positions recorded in the real game exactly, and trial chambers came within a few blocks. Other Bedrock structures follow the same rules but haven't been checked one by one.
 - Heights are estimates (marked ≈). Ore spots are predictions (see above).
+- Biomes are checked every 16 blocks, so a biome's edges can be a few blocks off and very small patches can be missed.
 - For versions newer than 1.21.4, Seed Scout uses the 1.21.4 rules.
 
 ### Put Seed Scout on your iPhone

@@ -44,8 +44,14 @@ function setWorld(w) {
 
 // ---------- biome tiles ----------
 
-function tile({ scale, tx, tz, size, dim }) {
+// hl: a biome id to show on its own (the others are greyed out), or -1.
+// y: the height in blocks to read biomes at (cave biomes), or null for the surface.
+function tile({ scale, tx, tz, size, dim, hl = -1, y = null }) {
   const n = size * size;
+  const paint = (id) => {
+    const c = id >= 0 && id < 256 ? palette[id] : 0xff000000;
+    return hl < 0 || id === hl ? c : grey(c);
+  };
   const p = buf(n * 4 * 2);
   const out = new Uint32Array(n);
   if (dim === 1 && scale <= 8) {
@@ -65,19 +71,25 @@ function tile({ scale, tx, tz, size, dim }) {
         if (err || !(hs[k] > 0)) { out[k] = voidColor; continue; }
         const bi = Math.min(bw - 1, Math.floor((tx * size + i) * f) - bx0);
         const bj = Math.min(bw - 1, Math.floor((tz * size + j) * f) - bz0);
-        out[k] = shade(palette[ids[bj * bw + bi] & 255], hs[k]);
+        out[k] = shade(paint(ids[bj * bw + bi] & 255), hs[k]);
       }
     }
     return out;
   }
-  E.sm_biomes(scale, tx * size, tz * size, size, size, p);
+  if (y == null) E.sm_biomes(scale, tx * size, tz * size, size, size, p);
+  else E.sm_biomes_y(scale, tx * size, tz * size, size, size, scale === 1 ? y : Math.floor(y / 4), p);
   const ids = I32();
   const o = p / 4;
-  for (let k = 0; k < n; k++) {
-    const id = ids[o + k];
-    out[k] = id >= 0 && id < 256 ? palette[id] : 0xff000000;
-  }
+  for (let k = 0; k < n; k++) out[k] = paint(ids[o + k]);
   return out;
+}
+
+// A dark grey with a hint of the biome's colour, for "show only this biome".
+function grey(c) {
+  const r = c & 255, g = c >> 8 & 255, b = c >> 16 & 255;
+  const l = 0.3 * r + 0.59 * g + 0.11 * b;
+  const m = (v) => Math.round(22 + 0.18 * l + 0.06 * v);
+  return (0xff << 24 | m(b) << 16 | m(g) << 8 | m(r)) >>> 0;
 }
 
 // Slightly lighter on high End islands, so their shape reads.
@@ -150,54 +162,124 @@ function heights({ pts }) {
   return pts.map(([x, z]) => { const y = E.sm_height(x, z); return y === -9999 ? null : y; });
 }
 
-// Nearest spot of a biome: scan square rings at 1:16 (1:4 when close by).
-function findBiome({ biome, x, z, maxR = 16000 }, progress) {
-  const s = 16, step = 1024;
-  let best = null;
-  const scan = (bx, bz, w, h) => {
-    if (w <= 0 || h <= 0) return;
-    const p = buf(w * h * 4);
-    E.sm_biomes(s, bx, bz, w, h, p);
-    const v = I32(), o = p / 4;
-    for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
-      if (v[o + j * w + i] !== biome) continue;
-      const cx = (bx + i) * s + s / 2, cz = (bz + j) * s + s / 2;
-      const d = Math.hypot(cx - x, cz - z);
-      if (!best || d < best[2]) best = [cx, cz, d];
+// Biomes on a 1:16 grid (one cell = 16 x 16 blocks), read lazily in blocks of
+// 32 x 32 cells. y is the height in blocks for cave biomes, or null for the surface.
+function biomeGrid(biome, y) {
+  const B = 32, blocks = new Map();
+  const y4 = y == null ? null : Math.floor(y / 4);
+  return function at(i, j) {
+    const bi = Math.floor(i / B), bj = Math.floor(j / B), key = bi + ',' + bj;
+    let b = blocks.get(key);
+    if (!b) {
+      const p = buf(B * B * 4);
+      if (y4 == null) E.sm_biomes(16, bi * B, bj * B, B, B, p);
+      else E.sm_biomes_y(16, bi * B, bj * B, B, B, y4, p);
+      const v = I32(), o = p / 4;
+      b = new Uint8Array(B * B);
+      for (let k = 0; k < B * B; k++) b[k] = v[o + k] === biome ? 1 : 0;
+      blocks.set(key, b);
     }
+    return b[(j - bj * B) * B + (i - bi * B)];
   };
-  const c = (v) => Math.floor(v / s);
-  let r0 = 0;
-  for (let r = step; r <= maxR; r += step) {
-    // the square ring between r0 and r, as four strips (in 1:16 cells)
-    const ax0 = c(x - r), ax1 = c(x + r), az0 = c(z - r), az1 = c(z + r);
-    if (r0 === 0) scan(ax0, az0, ax1 - ax0 + 1, az1 - az0 + 1);
-    else {
-      const ix0 = c(x - r0), ix1 = c(x + r0), iz0 = c(z - r0), iz1 = c(z + r0);
-      scan(ax0, az0, ax1 - ax0 + 1, iz0 - az0);             // top
-      scan(ax0, iz1 + 1, ax1 - ax0 + 1, az1 - iz1);         // bottom
-      scan(ax0, iz0, ix0 - ax0, iz1 - iz0 + 1);             // left
-      scan(ix1 + 1, iz0, ax1 - ix1, iz1 - iz0 + 1);         // right
+}
+
+// Nearest separate patches of a biome around (x, z): rings of 512-block
+// squares outwards, then each patch is filled in to see how big it is.
+// Returns [{ x, z, d, y, y0, y1, cells, big }] nearest first.
+function findBiome({ biome, x, z, y = null, maxR = 16000, count = 5 }, progress) {
+  const at = biomeGrid(biome, y);
+  const S = 16, B = 32 * S;
+  const cx = Math.floor(x / B), cz = Math.floor(z / B);
+  const hits = [];
+  let reach = 0, first = Infinity;
+  for (let r = 0; ; r++) {
+    for (let bj = cz - r; bj <= cz + r; bj++) for (let bi = cx - r; bi <= cx + r; bi++) {
+      if (Math.max(Math.abs(bi - cx), Math.abs(bj - cz)) !== r) continue;
+      for (let j = bj * 32; j < bj * 32 + 32; j++) for (let i = bi * 32; i < bi * 32 + 32; i++) {
+        if (!at(i, j)) continue;
+        const d = Math.hypot(i * S + 8 - x, j * S + 8 - z);
+        hits.push([i, j, d]);
+        if (d < first) first = d;
+      }
     }
-    r0 = r;
-    if (best && best[2] <= r - s) break;
-    progress && progress(r);
+    // nothing outside the scanned square is nearer than this
+    reach = Math.min(x - (cx - r) * B, (cx + r + 1) * B - x, z - (cz - r) * B, (cz + r + 1) * B - z);
+    // once the nearest is found, look a little further for a few more patches
+    const want = first === Infinity ? maxR : first + Math.max(1024, Math.min(2048, first / 4));
+    if (reach >= Math.min(want, maxR)) break;
+    if (progress) progress(Math.round(reach));
   }
-  if (!best) return null;
-  // refine at 1:4 around the hit so the spot is inside the biome
-  const fx = Math.floor(best[0] / 4) - 6, fz = Math.floor(best[1] / 4) - 6;
+  hits.sort((a, b) => a[2] - b[2]);
+  // fill in each patch (8 neighbours), within the scanned square plus a margin
+  const lim = { i0: (cx - Math.ceil(reach / B) - 2) * 32, i1: (cx + Math.ceil(reach / B) + 3) * 32,
+    j0: (cz - Math.ceil(reach / B) - 2) * 32, j1: (cz + Math.ceil(reach / B) + 3) * 32 };
+  const seen = new Set(), patches = [], tiny = [];
+  const MAXCELLS = 20000;
+  for (const h of hits) {
+    if (h[2] > reach) break;
+    const k0 = h[0] + ',' + h[1];
+    if (seen.has(k0)) continue;
+    let cells = 0, big = false, best = h;
+    const stack = [[h[0], h[1]]];
+    seen.add(k0);
+    while (stack.length) {
+      const [i, j] = stack.pop();
+      cells++;
+      const d = Math.hypot(i * S + 8 - x, j * S + 8 - z);
+      if (d < best[2]) best = [i, j, d];
+      if (cells >= MAXCELLS) { big = true; break; }
+      for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
+        const ni = i + di, nj = j + dj, nk = ni + ',' + nj;
+        if (seen.has(nk)) continue;
+        if (ni < lim.i0 || ni >= lim.i1 || nj < lim.j0 || nj >= lim.j1) { big = true; continue; }
+        if (!at(ni, nj)) continue;
+        seen.add(nk);
+        stack.push([ni, nj]);
+      }
+    }
+    // pieces of one patch can be cut apart on the grid: skip ones right next to a patch already listed
+    if ([...patches, ...tiny].some((p) => Math.hypot(p.ci - best[0], p.cj - best[1]) * S < 320)) continue;
+    // a patch seen at one grid point only may be a sliver: list it only if nothing bigger is found
+    (cells < 2 ? tiny : patches).push({ ci: best[0], cj: best[1], d: best[2], cells, big });
+    if (patches.length >= count) break;
+  }
+  const list = patches.length ? patches : tiny.slice(0, count);
+  return list.map((p) => {
+    const spot = refine(biome, y, p.ci * S + 8, p.cj * S + 8, x, z);
+    const out = { x: spot[0], z: spot[1], d: Math.round(Math.hypot(spot[0] - x, spot[1] - z)), cells: p.cells, big: p.big };
+    const top = E.sm_height(spot[0], spot[1]);
+    out.top = top === -9999 ? null : top;
+    if (y == null) out.y = out.top;
+    else {
+      // the heights this cave biome spans right here
+      let y0 = null, y1 = null;
+      const hi = Math.min(320, out.top == null ? 120 : out.top);
+      for (let yy = -64; yy <= hi; yy += 4) {
+        if (E.sm_biome3d(spot[0], yy, spot[1]) !== biome) continue;
+        if (y0 == null) y0 = yy;
+        y1 = yy + 3;
+      }
+      out.y0 = y0; out.y1 = y1 == null ? null : Math.min(y1, hi);
+      out.y = y1 == null ? y : out.y1;
+    }
+    return out;
+  });
+}
+
+// The point of the biome nearest to (x, z) close to (px, pz), at 1:4.
+function refine(biome, y, px, pz, x, z) {
+  const fx = Math.floor(px / 4) - 6, fz = Math.floor(pz / 4) - 6;
   const p = buf(13 * 13 * 4);
-  E.sm_biomes(4, fx, fz, 13, 13, p);
+  if (y == null) E.sm_biomes(4, fx, fz, 13, 13, p);
+  else E.sm_biomes_y(4, fx, fz, 13, 13, Math.floor(y / 4), p);
   const v = I32(), o = p / 4;
   let fine = null;
   for (let j = 0; j < 13; j++) for (let i = 0; i < 13; i++) {
     if (v[o + j * 13 + i] !== biome) continue;
-    const cx = (fx + i) * 4 + 2, cz = (fz + j) * 4 + 2, d = Math.hypot(cx - x, cz - z);
-    if (!fine || d < fine[2]) fine = [cx, cz, d];
+    const ax = (fx + i) * 4 + 2, az = (fz + j) * 4 + 2, d = Math.hypot(ax - x, az - z);
+    if (!fine || d < fine[2]) fine = [ax, az, d];
   }
-  const res = fine || best;
-  const y = E.sm_height(res[0], res[1]);
-  return { x: res[0], z: res[1], d: res[2], y: y === -9999 ? null : y };
+  return fine || [px, pz];
 }
 
 function slime({ cx0, cz0, w, h }) {
