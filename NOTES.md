@@ -1,16 +1,17 @@
 # Working notes: where we are
 
-Last updated: Dec 7, 2026. **PRs #1–#23 are merged and live** (#22 = Magic Trip, the free Disney vacation planner at https://pannell34.github.io/account-dashboard-/disney/; #23 = hotel nights stepper + Disney World resorts link).
-In progress (on `claude/affectionate-fermat-59aq85`, not merged yet): Food tab **Days of eating** stepper, the same idea as the hotel nights (user's ask, Dec 7, 2026: "Need to do the same feature for dining").
-User's asks for Magic Trip (their words): estimators for "Tickets / Driving cost / Flying airplane cost / Hotel both Disney property and off property", pick the Disney resort, "Disney dining plan or Disney restaurants"; "Disney uses dynamic pricing. I want the app to search the criteria and estimate everything for up to date pricing estimates"; "Parks should include all international parks"; "I'm not concerned with the app working offline. I would want it to default to the most up-to-date pricing information available."; then (Dec 6, 2026) **"I don't want this app to cost anything"**.
-Decision: a paid automatic price search (Anthropic API + a Cloudflare Worker, `prices-worker/`) was built, then **removed** because it cost money. Free AI search options (e.g. Google's free tier) have tiny, unpublished, changing limits, so they weren't used. Instead: built-in estimates + free "Check today's prices" links, and the user types what they find. Don't add anything that costs money without asking.
-Next step: ask "Should I open the pull request so you can merge it?" Earlier, the user was told to add Magic Trip to the home screen and tap each "Check today's prices" button once to confirm it opens the right page (links couldn't be opened from the cloud container).
+Last updated: Dec 7, 2026. **PRs #1–#24 are merged and live** (#22 = Magic Trip, the free Disney vacation planner at https://pannell34.github.io/account-dashboard-/disney/; #23 = hotel nights stepper + Disney World resorts link; #24 = Food tab **Days of eating** stepper).
+In progress (on `claude/intelligent-einstein-pzpiv6`, PR #25, not merged yet): **Seed Scout**, a free Minecraft seed map in `minecraft/` (see its section below).
+User's asks for Seed Scout (their words): "Build an app that lives on my iPhone like the ones we have done. Make sure it doesn't cost anything to run. I want to be able to input a Minecraft seed, and then put in a set of coordinates then a structure... shows me the nearest XYZ coordinate of that village... a map that I can search and scroll through... The website that does this currently is chunk base, but we want a version that we can use on our own at our home. That's a little easier to navigate"; edition: "Both"; "We want more than just villages we want to be able to search all Minecraft structures."; "Also include finding the nearest diamond, iron, copper, gold vein."
+Decisions: ores = "Java ore spots + guide" (Java 1.18+ predicted spots and big veins, clearly labeled as not checked in the game; Bedrock gets the mining guide only). Testing with Mojang's official servers = **No** (don't download them or accept Mojang's EULA for the user). Ore spots stay unconfirmed until the user checks one in their own world.
+Next step: **PR #25 is open** (user said yes, Dec 7, 2026); wait for "I merged it". After merging, ask the user to dig at one predicted diamond or iron vein spot in a Java world and say whether it was there.
+Earlier (Magic Trip): a paid automatic price search was built, then **removed** because it cost money. **"I don't want this app to cost anything"**: don't add anything that costs money without asking.
 Note: GitHub deletes the dev branch after each merge. Always `git fetch origin main` on its own first (a fetch that names the deleted branch fails and leaves `origin/main` stale), then recreate the branch from `origin/main` and push normally.
 
 ## The project
 - **Net Worth** is a personal-finance PWA. The user runs it from their iPhone home screen. They aren't technical, so explain things in plain language with short steps.
 - Repo: `pannell34/account-dashboard-`. Live site (GitHub Pages, deployed on each push to `main`): https://pannell34.github.io/account-dashboard-/
-- Development branch: now `claude/affectionate-fermat-59aq85` (earlier: `claude/iphone-account-monitor-app-09cezz`). After each merged PR, reset it from `origin/main`.
+- Development branch: now `claude/intelligent-einstein-pzpiv6` (earlier: `claude/affectionate-fermat-59aq85`, `claude/iphone-account-monitor-app-09cezz`). After each merged PR, reset it from `origin/main`.
 - Plain HTML/CSS/JS. There is no build step and no dependencies.
 
 ## Files
@@ -20,7 +21,7 @@ Note: GitHub deletes the dev branch after each merge. Always `git fetch origin m
 | `app.js` (~2,800 lines, one IIFE) | Everything: state (`localStorage` key `networth.v1`), rendering, sheets, charts, Plaid client, cash check, goals, business, Face ID |
 | `styles.css` | Dark, vibrant theme. New CSS is appended at the end. |
 | `celebrate.js` | Four rotating 16-bit celebrations: coins + duck (slot-machine sound), thunder god, rocket, sumo |
-| `sw.js` | Cache-first service worker. **Bump `CACHE` (now `networth-v26`) on every release** or phones keep the old version. It skips everything under `/disney/`. |
+| `sw.js` | Cache-first service worker. **Bump `CACHE` (now `networth-v27`) on every release** or phones keep the old version. It skips everything under `/disney/` and `/minecraft/`. |
 | `worker/src/index.js` + `worker/wrangler.toml` | Cloudflare Worker for Plaid: `/ping`, `/link-token`, `/exchange`, `/accounts`, `/transactions`, `/remove`. Access tokens are sealed with AES-GCM. |
 | `.github/workflows/pages.yml` | Deploys the site from `main` |
 | `.github/workflows/deploy-plaid-worker.yml` | Deploys the worker (`PLAID_ENV` = production). Secrets live only in GitHub Secrets. |
@@ -60,6 +61,14 @@ Accounts with graphs; liabilities; drag to reorder; collapsible groups; Face ID 
 - **Prices**: each number is `pick(typed, built-in)` → "✓ Your price" or "Estimate". `links(p, tab)` builds the "Check today's prices" buttons (`HTML.check`): official ticket pages (`TIX_URL`; Hong Kong uses a Google search), Disney World resorts → https://disneyworld.disney.go.com/resorts/ (user's choice, for every WDW Disney hotel), Google Maps directions, AAA gas, Google searches for flights/resort/transfers/plans/menus, Booking.com (hotels) and Airbnb (`home`) with dates and party.
 - `disney/sw.js` caches nothing (the user doesn't want offline); it just keeps Net Worth's cache out of `/disney/`.
 - Testing: Playwright iPhone 14 Pro against `python3 -m http.server 8765`; check that no request leaves localhost.
+
+## Seed Scout (`minecraft/`)
+- Live at https://pannell34.github.io/account-dashboard-/minecraft/ once merged. Free, offline (own `minecraft/sw.js`: network first, saved copy after 4 s or offline; bump its `CACHE` = `seedscout-v1` on each release). The root `sw.js` skips `/minecraft/`.
+- **Engine**: cubiomes (MIT, `minecraft/engine/cubiomes/`, commit in `VERSION`) + `engine/seedmap.c` (exports `sm_*`) + `engine/ores.c`, built to `minecraft/engine.wasm` with plain `clang --target=wasm32` by `engine/build.sh` (no Emscripten; tiny libc in `engine/libc/`, sin/cos/pow come from JS `Math`). `engine/tools/native.c` + `tools/wasm.mjs` compare native vs wasm (always identical so far). `engine/tools/dump.c` writes `data.js`. See `engine/README.md`.
+- **Bedrock structures**: own MT19937 placement in `seedmap.c` (`be_conf` table of salt/spacing/range, `be_viable`). Checked against recorded in-game positions: seed 6666 villages (exact, 1.18 to newest; nearest to 0,0 = −168, 56), seed 4294972605 villages/desert temple/igloo/jungle temple/witch hut (exact), trial chambers (within 12 blocks). Bedrock strongholds are left out (rules unconfirmed); Nether/End Bedrock rules are unchecked.
+- **Ores** (`ores.c`, Java 1.18+ Overworld only, unverified): big veins from the ore_veininess/vein_a/vein_b/gap noises (4×8×4 cell interpolation, positional random "minecraft:ore"); blobs = the FIRST attempt of each ore feature per chunk (WorldgenRandom over Xoroshiro, decoration seed, `setFeatureSeed(deco + index + 60000)`). Indices: iron_middle 12, iron_small 13, gold 14, gold_lower 15, diamond 18; 1.20+ (assumed 1.20.2+) adds diamond_medium 19 so large/buried = 20/21, copper_large/copper = 24/25 (else 19/20, 23/24). Later blobs depend on terrain and can't be predicted.
+- **App**: `app.js` (one IIFE; state in `localStorage` `seedscout.v1`; `Engine` worker wrapper, 2 tile workers + 1 finder; map tiles 128 px; `findNearest`, `findBiome`, panel states home/results/info; `window.SeedScout` API for `ores.js`). `worker.js` ops: `avail`, `tile`, `structs`, `nearest`, `biomeAt`, `heights`, `findBiome`, `slime`, `oreArea`, `oreNearest`.
+- Testing: Playwright iPhone 14 Pro against `python3 -m http.server 8765` (open `/minecraft/`); check no request leaves localhost. Compare answers with the native engine build.
 
 ## Rules the user cares about
 - Never ask for secrets (Plaid keys, Cloudflare token, APP_TOKEN) in chat. They go only into GitHub Secrets. Remind the user not to screenshot secrets.

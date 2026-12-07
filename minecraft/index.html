@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Seed Scout">
+  <meta name="theme-color" content="#11131a">
+  <title>Seed Scout</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <canvas id="map" aria-label="World map"></canvas>
+
+  <header class="top">
+    <div class="toprow">
+      <button id="btnWorld" class="chip world" aria-label="Worlds">
+        <span class="seed-ico" aria-hidden="true"></span>
+        <span class="wtext"><b id="worldName">No world yet</b><small id="worldSub">Tap to add your seed</small></span>
+      </button>
+      <button id="btnHelp" class="iconbtn" aria-label="Help">?</button>
+    </div>
+    <div class="dims" role="tablist" aria-label="Dimension">
+      <button data-dim="0" role="tab" class="on">🌍 Overworld</button>
+      <button data-dim="-1" role="tab">🔥 Nether</button>
+      <button data-dim="1" role="tab">🌌 End</button>
+    </div>
+    <div class="search">
+      <input id="q" type="search" placeholder="Search: village, diamonds, cherry grove, or X Z" autocomplete="off" enterkeyhint="search">
+      <div id="sugg" class="sugg" hidden></div>
+    </div>
+  </header>
+
+  <div class="mapbtns">
+    <button id="btnLayers" class="iconbtn" aria-label="What's shown on the map">▦</button>
+    <button id="btnZoomIn" class="iconbtn" aria-label="Zoom in">+</button>
+    <button id="btnZoomOut" class="iconbtn" aria-label="Zoom out">−</button>
+    <button id="btnMe" class="iconbtn" aria-label="Go to my spot">◎</button>
+  </div>
+  <div id="coords" class="coords"></div>
+  <div id="busy" class="busy" hidden></div>
+
+  <section id="panel" class="panel">
+    <div class="grab" aria-hidden="true"></div>
+    <div id="panelBody"></div>
+  </section>
+
+  <div id="sheet" class="sheet" hidden>
+    <div class="sheet-card" role="dialog" aria-modal="true">
+      <div class="grab" aria-hidden="true"></div>
+      <div class="sheet-body"></div>
+    </div>
+  </div>
+  <div id="toast" class="toast" hidden></div>
+
+  <script src="data.js"></script>
+  <script src="app.js"></script>
+  <script src="ores.js"></script>
+</body>
+</html>
