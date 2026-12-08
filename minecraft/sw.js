@@ -1,8 +1,8 @@
 // Seed Scout works offline: the whole map is worked out on the phone.
 // Each file is fetched fresh when there's a connection (so updates arrive),
 // and the saved copy is used when there isn't.
-const CACHE = 'seedscout-v2';
-const ASSETS = ['./', 'index.html', 'styles.css', 'app.js', 'ores.js', 'data.js', 'worker.js', 'engine.wasm',
+const CACHE = 'seedscout-v5';
+const ASSETS = ['./', 'index.html', 'styles.css', 'app.js', 'ores.js', 'commands-data.js', 'commands.js', 'data.js', 'worker.js', 'engine.wasm',
   'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png'];
 
 self.addEventListener('install', (e) => {

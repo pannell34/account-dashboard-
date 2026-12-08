@@ -288,6 +288,51 @@ function slime({ cx0, cz0, w, h }) {
   return U8().slice(p, p + w * h);
 }
 
+// Slime chunks near (x, z): the nearest ones, and the best spots for a farm
+// (the most slime chunks whose middle is within `radius` blocks: mobs spawn up
+// to 128 blocks from the player in Java, 44 in Bedrock). Looks `reach` blocks out.
+function slimeFind({ x, z, n = 5, farms = 3, reach = 1024, radius = 128 }) {
+  const pcx = Math.floor(x / 16), pcz = Math.floor(z / 16);
+  const A = Math.ceil(reach / 16), R = Math.ceil(radius / 16) + 1;
+  const N = 2 * (A + R) + 1, cx0 = pcx - A - R, cz0 = pcz - A - R;
+  const p = buf(N * N);
+  if (E.sm_slime(cx0, cz0, N, N, p) < 0) return null;
+  const g = U8().slice(p, p + N * N);
+  const at = (cx, cz) => g[(cz - cz0) * N + (cx - cx0)];
+  const near = [];
+  for (let cz = pcz - A; cz <= pcz + A; cz++) for (let cx = pcx - A; cx <= pcx + A; cx++) {
+    if (at(cx, cz)) near.push([cx, cz, Math.round(Math.hypot(cx * 16 + 8 - x, cz * 16 + 8 - z))]);
+  }
+  near.sort((a, b) => a[2] - b[2]);
+  // farm spots: every chunk corner and middle (an 8-block grid)
+  const r2 = radius * radius, cand = [];
+  const qx0 = (pcx - A) * 2, qx1 = (pcx + A) * 2 + 1, qz0 = (pcz - A) * 2, qz1 = (pcz + A) * 2 + 1;
+  for (let qz = qz0; qz <= qz1; qz++) for (let qx = qx0; qx <= qx1; qx++) {
+    const px = qx * 8, pz = qz * 8;
+    if (Math.hypot(px - x, pz - z) > reach) continue;
+    const ccx = Math.floor(px / 16), ccz = Math.floor(pz / 16);
+    let cnt = 0;
+    for (let dz = -R; dz <= R; dz++) {
+      const mz = (ccz + dz) * 16 + 8 - pz;
+      for (let dx = -R; dx <= R; dx++) {
+        const mx = (ccx + dx) * 16 + 8 - px;
+        if (mx * mx + mz * mz <= r2 && at(ccx + dx, ccz + dz)) cnt++;
+      }
+    }
+    cand.push([px, pz, cnt, Math.round(Math.hypot(px - x, pz - z))]);
+  }
+  cand.sort((a, b) => b[2] - a[2] || a[3] - b[3]);
+  const best = [];
+  for (const c of cand) {
+    if (best.some((b) => Math.hypot(b[0] - c[0], b[1] - c[1]) < Math.max(160, radius * 2))) continue;
+    best.push(c);
+    if (best.length >= farms) break;
+  }
+  // what an ordinary spot gets: a tenth of the chunks in range
+  const usual = Math.round(Math.PI * r2 / 256 / 10);
+  return { near: near.slice(0, n), farms: best, usual };
+}
+
 // Which structure kinds exist in this world (edition, version, dimension),
 // with their region size in blocks.
 function avail() {
@@ -303,7 +348,7 @@ function avail() {
 
 // ---------- ores (Java 1.18+, predictions: see engine/ores.c) ----------
 
-const ORE_KIND = { diamond: 1, gold: 2, iron: 3, copper: 4 };
+const ORE_KIND = { diamond: 1, gold: 2, iron: 3, copper: 4, coal: 5, redstone: 6, lapis: 7 };
 let oreKey = '', oreOk = false;
 function oreReady() {
   if (oreKey !== worldKey) {
@@ -323,7 +368,7 @@ function oreChunk(kind, cx, cz) {
 
 // For the map: every spot in a block of chunks.
 function oreArea({ kind, cx0, cz0, w, h }) {
-  if (!oreReady()) return null;
+  if (!oreReady() || !ORE_KIND[kind]) return null;
   const k = ORE_KIND[kind], blobs = [], veins = [];
   for (let cz = cz0; cz < cz0 + h; cz++) for (let cx = cx0; cx < cx0 + w; cx++) {
     const a = oreChunk(k, cx, cz);
@@ -339,7 +384,7 @@ function oreArea({ kind, cx0, cz0, w, h }) {
 // Nearest spots to (x, y, z): blobs, and big veins (one per vein, at its
 // block nearest to you). Searches chunk rings outwards.
 function oreNearest({ kind, x, y, z, nBlobs = 5, nVeins = 3, blobR = 400, veinR = 1200 }, progress) {
-  if (!oreReady()) return null;
+  if (!oreReady() || !ORE_KIND[kind]) return null;
   const k = ORE_KIND[kind], hasVeins = k === 3 || k === 4;
   const pcx = Math.floor(x / 16), pcz = Math.floor(z / 16);
   const blobs = [], veins = [];
@@ -390,7 +435,7 @@ function oreNearest({ kind, x, y, z, nBlobs = 5, nVeins = 3, blobR = 400, veinR 
 
 // ---------- dispatch ----------
 
-const OPS = { avail, tile, structs, nearest, biomeAt, heights, findBiome, slime, oreArea, oreNearest };
+const OPS = { avail, tile, structs, nearest, biomeAt, heights, findBiome, slime, slimeFind, oreArea, oreNearest };
 
 self.onmessage = async (ev) => {
   const m = ev.data;

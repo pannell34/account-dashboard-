@@ -13,7 +13,7 @@
  *    block also rolls its own random number. Copper veins sit at Y 0 to 50
  *    (in granite), iron veins at Y -60 to -8 (in tuff).
  *
- * 2. Ore blobs (diamond, gold, iron, copper). These are "features" placed
+ * 2. Ore blobs (diamond, gold, iron, copper, coal, redstone, lapis). These are "features" placed
  *    after the land, with a random number generator seeded per chunk and per
  *    feature. The feature's number in the list depends on the game version.
  *    Only the FIRST blob of each feature in a chunk is predictable: after it,
@@ -36,11 +36,12 @@
 int sm_height(int x, int z);
 int sm_biome3d(int x, int y, int z);
 
-enum { ORE_DIAMOND = 1, ORE_GOLD = 2, ORE_IRON = 3, ORE_COPPER = 4 };
+enum { ORE_DIAMOND = 1, ORE_GOLD = 2, ORE_IRON = 3, ORE_COPPER = 4, ORE_COAL = 5, ORE_REDSTONE = 6, ORE_LAPIS = 7 };
 /* What made a spot (the "src" number given back to the app). */
 enum {
     SRC_DIAMOND = 1, SRC_DIAMOND_MEDIUM, SRC_DIAMOND_LARGE, SRC_DIAMOND_BURIED,
     SRC_GOLD, SRC_GOLD_LOWER, SRC_IRON_MIDDLE, SRC_IRON_SMALL, SRC_COPPER, SRC_COPPER_LARGE,
+    SRC_IRON_UPPER, SRC_COAL_UPPER, SRC_COAL_LOWER, SRC_REDSTONE, SRC_REDSTONE_LOWER, SRC_LAPIS, SRC_LAPIS_BURIED,
     SRC_VEIN = 20, SRC_VEIN_RAW = 21,
 };
 
@@ -246,8 +247,15 @@ typedef struct {
     int ylo, yhi;
 } Blob;
 
-/* The features' places in the list. Since 1.20.2 an extra diamond feature
- * (ore_diamond_medium) sits after ore_diamond and pushes the later ones on. */
+/* The features' places in the list. Every Overworld biome has the same
+ * start: 9 rock and dirt features (0-8), then the ores in this order: coal
+ * upper 9, coal lower 10, iron upper 11, iron middle 12, iron small 13, gold
+ * 14, gold lower 15, redstone 16, redstone lower 17, diamond 18, diamond large
+ * 19, diamond buried 20, lapis 21, lapis buried 22, copper large 23 (dripstone
+ * caves), copper 24. Since 1.20.2 an extra diamond feature (ore_diamond_medium)
+ * sits after ore_diamond and pushes the later ones on by one.
+ * Heights: "tri" is the game's trapezoid with no flat top (most common in the
+ * middle), otherwise every height is equally likely. */
 static int blobs_for(int kind, Blob *b)
 {
     int med = o_mc >= MC_1_20;
@@ -266,6 +274,7 @@ static int blobs_for(int kind, Blob *b)
     }
     else if (kind == ORE_IRON)
     {
+        b[n++] = (Blob){ SRC_IRON_UPPER, kind, 11, 9, 0, 0, 1, 80, 384 };
         b[n++] = (Blob){ SRC_IRON_MIDDLE, kind, 12, 9, 0, 0, 1, -24, 56 };
         b[n++] = (Blob){ SRC_IRON_SMALL, kind, 13, 4, 0, 0, 0, -64, 72 };
     }
@@ -273,6 +282,21 @@ static int blobs_for(int kind, Blob *b)
     {
         b[n++] = (Blob){ SRC_COPPER_LARGE, kind, med ? 24 : 23, 20, 0, 0, 1, -16, 112 };
         b[n++] = (Blob){ SRC_COPPER, kind, med ? 25 : 24, 10, 0, 0, 1, -16, 112 };
+    }
+    else if (kind == ORE_COAL)
+    {
+        b[n++] = (Blob){ SRC_COAL_UPPER, kind, 9, 17, 0, 0, 0, 136, 319 };
+        b[n++] = (Blob){ SRC_COAL_LOWER, kind, 10, 17, 0, 0, 1, 0, 192 };
+    }
+    else if (kind == ORE_REDSTONE)
+    {
+        b[n++] = (Blob){ SRC_REDSTONE, kind, 16, 8, 0, 0, 0, -64, 15 };
+        b[n++] = (Blob){ SRC_REDSTONE_LOWER, kind, 17, 8, 0, 0, 1, -96, -32 };
+    }
+    else if (kind == ORE_LAPIS)
+    {
+        b[n++] = (Blob){ SRC_LAPIS, kind, med ? 22 : 21, 7, 0, 0, 1, -32, 32 };
+        b[n++] = (Blob){ SRC_LAPIS_BURIED, kind, med ? 23 : 22, 7, 0, 0, 0, -64, 64 };
     }
     return n;
 }
