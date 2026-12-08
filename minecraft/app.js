@@ -1210,6 +1210,10 @@
         out.push({ label: `${st.icon} Nearest ${st.name.toLowerCase()}`, run: () => findNearest(st) });
     }
     if (view.dim === 0 && ('slime chunks'.includes(t) || t.startsWith('slime'))) out.push({ label: '🟩 Slime chunks', run: () => findSlime() });
+    if (typeof cmdSuggest === 'function') {
+      const cs = cmdSuggest(text);
+      if (t.startsWith('/')) out.unshift(...cs); else out.push(...cs);
+    }
     for (const o of ORES) {
       if (o.dim !== view.dim || k_unavailable(w, o)) continue;
       if (o.name.toLowerCase().includes(t) || (t.length > 2 && o.name.toLowerCase().startsWith(t.slice(0, 4))))
@@ -1385,6 +1389,7 @@
       <li><b>Find:</b> tap a structure, like Village. Seed Scout lists the nearest ones with their X Y Z, how far, and which way. The <b>Biomes</b> and <b>Ores</b> tabs work the same way.</li>
       <li><b>Slime chunks:</b> in the Structures tab. Seed Scout lists the nearest ones and the best spots for a slime farm, and shows them all in green on the map.</li>
       <li><b>Negative numbers:</b> the iPhone number pad has no minus key, so tap <b>+/−</b> next to X, Y or Z.</li>
+      <li><b>Commands:</b> tap <b>/</b> at the top for every Minecraft command: what it does, how to spell it, and examples to copy. It can read them out loud too.</li>
       <li><b>Explore the map:</b> drag to move, pinch to zoom, tap anything for details. Use the search box for a structure, a biome, an ore, or coordinates.</li>
     </ol>
     <h3>Which way is which?</h3>
@@ -1411,6 +1416,6 @@
 
   // exposed for the ore module and tests
   window.SeedScout = { cur, view, mcOf, D, ST, ORES, worldMsg, finder, tileEngines, draw, showPanel, select, spotOf, fmt, esc, toWorld, toScreen,
-    get ctx() { return ctx; }, get DPR() { return DPR; }, get W() { return W; }, get H() { return H; }, guideFor, guideHTML, panelState: () => panelState, renderResults, S, save, toast,
+    get ctx() { return ctx; }, get DPR() { return DPR; }, get W() { return W; }, get H() { return H; }, guideFor, guideHTML, panelState: () => panelState, renderResults, S, save, toast, copyText,
     addHit: (h) => hits.push(h), midY: () => midY(), get sel() { return sel; } };
 })();

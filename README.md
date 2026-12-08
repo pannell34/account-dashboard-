@@ -127,6 +127,7 @@ Seed Scout is an easier, home-made alternative to Chunkbase. Type in a Minecraft
 - **Search box**: type a structure, an ore, a biome (e.g. "cherry grove" finds the nearest one), or coordinates ("100 -250" goes there).
 - **Ores**: every ore in the game, with a mining guide for both editions (best Y level and tips): diamonds, iron, gold, copper, coal, redstone, lapis lazuli and emeralds in the Overworld, and ancient debris, nether quartz and nether gold in the Nether. For **Java 1.18 and newer** it also predicts **diamond, gold, iron, copper, coal, redstone and lapis spots and big iron and copper veins** near you, and can show them on the map (emeralds and the Nether ores get the guide only). These predictions **haven't been checked in the game yet**, and the app says so: dig at one spot first. Bedrock hides where ores go, so it gets the guide only.
 - Bedrock strongholds aren't shown, because their rules couldn't be confirmed. The app suggests following an Eye of Ender instead.
+- **Commands** (tap **/** at the top): every Minecraft command, made for kids learning to type them. Pick **Java** or **Bedrock**, then a group (⭐ Best ones, Game & rules, Time & weather, Items, Players, Mobs, Building, Finding things, Chat, Sounds & screen, Tricky ones, Servers, All), or type a word like "fly", "night" or "pig". Each command shows what it does in plain words, **how to type it** (white words exactly as shown, purple words swapped for your own, dashed words optional, with what each purple word means), and examples to copy, each part labelled. **🔊 Read it to me** and **🔤 Spell it** say it out loud ("slash, g, i, v, e"). It says when a command needs cheats, when it's careful (like /kill or /fill), and when it's only in Java or only in Bedrock (with a tip for the other one). "How to type commands" explains turning cheats on, the chat, @s and ~ ~ ~. You can also type "/give" in the map's search box.
 
 ### How exact is it?
 - Java structures and biomes come from cubiomes, a widely used open-source library that copies Minecraft's own world generation.
@@ -134,6 +135,7 @@ Seed Scout is an easier, home-made alternative to Chunkbase. Type in a Minecraft
 - Heights are estimates (marked ≈). Ore spots are predictions (see above).
 - Biomes are checked every 16 blocks, so a biome's edges can be a few blocks off and very small patches can be missed.
 - For versions newer than 1.21.4, Seed Scout uses the 1.21.4 rules.
+- Commands: every **Java** example was checked against Java's own list of commands (version 26.1, plus 1.21.6 for the older game-rule names) and its lists of items, blocks, mobs, effects, enchantments, particles and sounds. **Bedrock** examples were checked against Bedrock's lists of items, blocks, mobs, biomes and enchantments, and against the patterns on each page; Bedrock's command rules aren't published in a form that could be checked, so those were written by hand. A few Bedrock commands for map makers (aimassist, controlscheme, volumearea, changesetting, reloadconfig, permission) are left out because their spelling couldn't be confirmed. The Java version where game rules switched to names like `keep_inventory` isn't known exactly, so the app shows both spellings ("Java 1.21.6 and older").
 
 ### Put Seed Scout on your iPhone
 1. In **Safari**, open **https://pannell34.github.io/account-dashboard-/minecraft/**
@@ -149,4 +151,10 @@ Files: `index.html`, `styles.css`, `app.js` (all logic and hand-built SVG charts
 
 Magic Trip: `disney/index.html`, `disney/app.js` (logic, screens and the price-check links), `disney/data.js` (built-in prices for all six resorts), `disney/styles.css`, `disney/sw.js` (no cache).
 
-Seed Scout: `minecraft/index.html`, `minecraft/app.js` (map, finding, worlds, screens), `minecraft/ores.js` (ore spots), `minecraft/worker.js` (runs the engine off the main thread), `minecraft/engine.wasm` (world generation, built from `minecraft/engine/`; see `minecraft/engine/README.md`), `minecraft/data.js` (versions, structures, biome names and colors), `minecraft/sw.js` (offline cache).
+Seed Scout: `minecraft/index.html`, `minecraft/app.js` (map, finding, worlds, screens), `minecraft/ores.js` (ore spots), `minecraft/commands.js` (the Commands page) and `minecraft/commands-data.js` (every command, in kid-friendly words), `minecraft/worker.js` (runs the engine off the main thread), `minecraft/engine.wasm` (world generation, built from `minecraft/engine/`; see `minecraft/engine/README.md`), `minecraft/data.js` (versions, structures, biome names and colors), `minecraft/sw.js` (offline cache).
+
+After changing `minecraft/commands-data.js`, check every example (needs Node 18+ and the free [minecraft-data](https://www.npmjs.com/package/minecraft-data) package, MIT):
+```sh
+npm pack minecraft-data && tar xzf minecraft-data-*.tgz
+node minecraft/tools/check-commands.mjs package/minecraft-data/data   # "All good." or a list of problems
+```
