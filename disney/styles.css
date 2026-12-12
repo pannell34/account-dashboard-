@@ -273,3 +273,6 @@ p { margin: 0; }
 .grp .r-cat { font-size: 14px; }
 .resorts + .grp { margin-top: 16px; }
 .hero svg { image-rendering: pixelated; }
+
+/* Special parties (Tickets tab) */
+.party .meal-h small { display: block; margin-top: 2px; }

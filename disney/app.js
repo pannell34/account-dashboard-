@@ -49,7 +49,7 @@
     return {
       id: uid(), name: 'My Disney trip', dest: 'wdw', start: ymd(s), nights: 5, adults: 2, kids: 2, babies: 0,
       season: 'auto', saved: null, from: '', airport: '',
-      tickets: { type: 'base', days: 4, adults: null, kids: null, priceA: null, priceK: null, llDays: 0, llPrice: null, sp: 0, spPrice: null, photo: false, photoPrice: null },
+      tickets: { type: 'base', days: 4, adults: null, kids: null, priceA: null, priceK: null, llDays: 0, llPrice: null, sp: 0, spPrice: null, photo: false, photoPrice: null, party: {}, partyPrice: {} },
       travel: {
         mode: 'drive',
         drive: { miles: null, mpg: 25, gas: null, cars: 1, tolls: null, stops: 0, stopRate: 130, food: null, wear: false },
@@ -92,6 +92,8 @@
     if (!d.tickets.types.some((x) => x.id === t.type)) t.type = 'base';
     t.llDays = d.ll.multi ? clamp(t.llDays, 0, t.days) : 0;
     t.sp = clamp(t.sp, 0, 30);
+    for (const k of ['party', 'partyPrice']) if (!t[k] || typeof t[k] !== 'object' || Array.isArray(t[k])) t[k] = {};
+    for (const pt of d.parties || []) if (t.party[pt.id] != null) t.party[pt.id] = clamp(t.party[pt.id], 0, partyDays(p, pt).length); // nights going, up to the trip's nights in party season
     if (!['drive', 'fly'].includes(p.travel.mode)) p.travel.mode = 'drive';
     p.travel.drive.cars = clamp(p.travel.drive.cars, 1, 4);
     p.travel.drive.stops = clamp(p.travel.drive.stops, 0, 6);
@@ -154,6 +156,22 @@
   const foodDays = (p) => p.dining.days ?? p.nights + 1;  // days the food estimate covers, from the day you arrive
   const tixWho = (p) => { const A = p.tickets.adults ?? p.adults, K = p.tickets.kids ?? p.kids; return { A, K, AK: A + K }; }; // people who need park tickets
   const planNights = (p) => Math.max(1, foodDays(p) - 1);  // dining plans are priced per night: 6 days of eating = 5 nights
+  // Special parties: the nights of this trip (from the night you arrive) that fall in a party's season
+  const mdOf = (x) => (x.getMonth() + 1) * 100 + x.getDate();
+  const inWin = (x, [a, b]) => (a <= b ? x >= a && x <= b : x >= a || x <= b); // the season can wrap past New Year
+  function partyDays(p, pt) {
+    const s = parseYmd(p.start), out = [];
+    for (let i = 0; i < p.nights; i++) { const x = addDays(s, i); if (inWin(mdOf(x), pt.win)) out.push(x); }
+    return out;
+  }
+  // Built-in adult price per night, before tax: the middle of the range, or for holiday parties, higher the closer to the holiday
+  function partyEst(pt, days) {
+    const [lo, hi] = pt.p;
+    if (!pt.rise || !days.length) return Math.round((lo + hi) / 2);
+    const x = days[Math.floor((days.length - 1) / 2)], w = (v) => new Date(x.getFullYear(), Math.floor(v / 100) - 1, v % 100);
+    const f = Math.min(1, Math.max(0, dayDiff(w(pt.win[0]), x) / Math.max(1, dayDiff(w(pt.win[0]), w(pt.win[1])))));
+    return Math.round(lo + (hi - lo) * f);
+  }
   const hasCar = (p) => p.travel.mode === 'drive' || transferOf(p).k === 'rental';
   const mealsFor = (p) => p.dining.meals.map((m, i) => ({ m, i, R: REST.find((r) => r.id === m.r) }))
     .filter((x) => x.R && (x.R.dest === p.dest || x.R.dest === 'all'));
@@ -214,8 +232,15 @@
     }
     if (mp && t.llDays) out.add(d.ll.multi.n, AK * t.llDays * mp.v, `${plural(AK, 'person', 'people')} × ${plural(t.llDays, 'day')} × ${money2(mp.v)} · ${srcTxt(mp)}`);
     if (t.sp) out.add(d.ll.single.n, AK * t.sp * sp.v, `${plural(AK, 'person', 'people')} × ${plural(t.sp, 'ride')} × ${money2(sp.v)} · ${srcTxt(sp)}`);
+    const W = who(p), party = {}; // party tickets are for everyone going; babies are free
+    for (const pt of d.parties || []) {
+      const days = partyDays(p, pt), pn = Math.min(days.length, num(t.party[pt.id]));
+      const pa = pick(t.partyPrice[pt.id], partyEst(pt, days)), pk = Math.max(0, pa.v - (pt.kidOff || 0));
+      party[pt.id] = { a: pa, kid: pk, n: pn, avail: days.length };
+      if (pn) out.add(`${pt.n} × ${plural(pn, 'night')}`, pn * (W.A * pa.v + W.K * pk) * (1 + T.tax), `${plural(W.A, 'adult')} at ${money(pa.v)}${W.K ? ` · ${plural(W.K, 'kid')} at ${money(pk)}` : ''}${T.tax ? ' · plus tax' : ''} · ${srcTxt(pa)}`);
+    }
     if (ph && t.photo) out.add(d.photo.n, ph.v, 'For the whole family');
-    return { total: out.total, lines: out.ls, a, k, mp, sp, ph, est, n };
+    return { total: out.total, lines: out.ls, a, k, mp, sp, ph, est, n, party };
   }
 
   function calcDrive(p) {
@@ -504,6 +529,7 @@
       ${stepRow('tickets.sp', d.ll.single.n, `${esc(d.ll.single.d)} Rides per person, whole trip.`, 0, 30)}
       ${t.sp ? priceBox('tickets.spPrice', 'Average price per ride', (c) => c.tickets.sp, { cents: true }) : ''}
     </div>
+    ${partiesCard(p)}
     ${d.photo ? `<div class="card"><h2>Photos</h2>${togRow('tickets.photo', d.photo.n, 'Every ride photo and PhotoPass picture for the trip')}${t.photo ? priceBox('tickets.photoPrice', 'Price', (c) => c.tickets.ph) : ''}</div>` : ''}
     <div class="card"><h2>Tickets total</h2><div data-html="lines-tickets"></div></div>`;
   }
@@ -543,6 +569,27 @@
       ${f.homePark ? numBox('travel.fly.homeRate', 'Airport parking per day', { pre: '$', ph: '20' }) : ''}</div>
     <div class="card"><h2>Airport to hotel</h2><div class="opts">${d.transfers.map((t) => opt(`travel.fly.to.${p.dest}`, t.id, t.n, t.d, t.k === 'free' ? 'Free' : money(transferCost(t, p)), t.id === tr.id)).join('')}</div>
       <div class="mt">${priceBox('travel.fly.toCost', tr.k === 'rental' ? 'Rental car, whole trip' : 'Round trip for everyone', (c) => c.fly.to)}</div></div>`;
+  }
+
+  function partiesCard(p) {
+    const d = DEST[p.dest], T = d.tickets, list = d.parties || [], { A, K, B } = who(p);
+    if (!list.length) return `<div class="card"><h2>Special parties</h2><p class="note">${esc(d.partyNote || 'No separate party tickets here.')}</p></div>`;
+    const md = (v) => fmtDate(new Date(2001, Math.floor(v / 100) - 1, v % 100)), span = (pt) => `${md(pt.win[0])} – ${md(pt.win[1])}`;
+    const now = list.map((pt) => [pt, partyDays(p, pt).length]).filter(([, av]) => av), later = list.filter((pt) => !partyDays(p, pt).length);
+    const party = (pt, av) => {
+      const n = Math.min(av, num(p.tickets.party[pt.id]));
+      return `<div class="meal party"><div class="meal-h"><div><b>${esc(pt.n)}</b><small>${esc(pt.park)} · ${esc(pt.hrs)}</small>
+        <small>Select nights, ${span(pt)}. Usually ${money(pt.p[0])}–${money(pt.p[1])} a person${T.tax ? ' plus tax' : ''}${pt.kidOff && K ? `; kids ${d.ages.kid} pay ${money(pt.kidOff)} less` : ''}.</small>
+        <a class="chk" href="${esc(pt.url)}" target="_blank" rel="noopener noreferrer">Dates and prices ↗</a></div></div>
+        ${stepRow(`tickets.party.${pt.id}`, 'Nights going', `${plural(av, 'night')} of your trip ${av === 1 ? 'is' : 'are'} in its season. It runs only on some nights.`, 0, av, { v: n })}
+        ${n ? `<div class="mt">${priceBox(`tickets.partyPrice.${pt.id}`, `Adult ticket, one night${T.tax ? ', before tax' : ''}`, (c) => c.tickets.party[pt.id].a)}</div>` : ''}</div>`;
+    };
+    return `<div class="card"><h2>Special parties</h2>
+      <p class="note">Evening events with their own ticket, apart from park tickets. Counted for everyone going: ${plural(A, 'adult')}${K ? ` and ${plural(K, 'kid')}` : ''}${B ? ` (${d.ages.baby.toLowerCase()}: free)` : ''}.</p>
+      ${now.length ? `<div class="mt">${now.map(([pt, av]) => party(pt, av)).join('')}</div>` : '<p class="note"><b>None during your dates.</b></p>'}
+      ${later.length ? `<p class="lbl">${now.length ? 'Other times of year' : 'When they run'}</p><ul class="perks">${later.map((pt) => `<li><b>${esc(pt.n)}</b> · ${span(pt)}</li>`).join('')}</ul>` : ''}
+      <p class="note">Built-in prices are Disney's 2026 prices, which usually go up a little each year. Parties often sell out, so buy early.</p>
+    </div>`;
   }
 
   function hotelTab(p) {
@@ -629,7 +676,7 @@
     breakdown(p, c) {
       const parts = PARTS.map(([k, l, col]) => [k, l, col, c[k].total]), tot = c.total || 1;
       const sub = {
-        tickets: (c.tickets.n ? `${c.tickets.n}-day ${typeOf(p).n}` : 'No park days') + (tixWho(p).AK < who(p).AK ? ` · ${plural(tixWho(p).AK, 'ticket')}` : ''),
+        tickets: (c.tickets.n ? `${c.tickets.n}-day ${typeOf(p).n}` : 'No park days') + (tixWho(p).AK < who(p).AK ? ` · ${plural(tixWho(p).AK, 'ticket')}` : '') + ((np) => (np ? ` · ${plural(np, 'party', 'parties')}` : ''))((DEST[p.dest].parties || []).filter((pt) => c.tickets.party[pt.id]?.n).length),
         travel: p.travel.mode === 'fly' ? `Flying from ${(p.airport || p.from || 'home').trim()}` : `Driving${p.from.trim() ? ` from ${p.from.trim()}` : ''}`,
         hotel: (p.hotel.where === 'off' ? offOf(p).n : resortOf(p).n) + (hotelNights(p) < p.nights ? ` · ${plural(hotelNights(p), 'night')}` : ''),
         dining: (p.dining.mode === 'plan' && c.plan ? c.plan.pl.n : 'Pay as you go') + (foodDays(p) < p.nights + 1 ? ` · ${plural(foodDays(p), 'day')}` : ''),
