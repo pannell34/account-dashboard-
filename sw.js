@@ -1,5 +1,5 @@
 // Offline support: cache the app shell, serve it cache-first, refresh in the background.
-const CACHE = 'networth-v26';
+const CACHE = 'networth-v27';
 const ASSETS = ['./', 'index.html', 'styles.css', 'app.js', 'celebrate.js', 'manifest.webmanifest',
   'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png'];
 
@@ -16,8 +16,8 @@ self.addEventListener('activate', (e) => {
 self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
   if (e.request.method !== 'GET' || url.origin !== location.origin) return;
-  // Magic Trip (disney/) always loads fresh from the web, so leave it alone.
-  if (url.pathname.includes('/disney/')) return;
+  // Magic Trip (disney/) and Seed Scout (minecraft/) have their own workers, so leave them alone.
+  if (url.pathname.includes('/disney/') || url.pathname.includes('/minecraft/')) return;
   e.respondWith(caches.open(CACHE).then(async (cache) => {
     const cached = await cache.match(e.request, { ignoreSearch: true });
     const network = fetch(e.request).then((res) => {
