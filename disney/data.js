@@ -31,6 +31,18 @@ window.MT_DATA = (() => {
       },
       ll: { multi: { n: 'Lightning Lane Multi Pass', p: 32, d: 'Changes by park and date: about $20–$45 a day.' }, single: { n: 'Lightning Lane Single Pass', p: 20, d: 'For the newest rides: about $11–$25 each.' } },
       photo: { n: 'Memory Maker', p: 185 },
+      // Special parties: evening events with their own ticket. p = [lowest, highest] adult price per night before tax (2026);
+      // kidOff = how much less kids pay; win = [first, last] night as month*100 + day (it can wrap past New Year);
+      // rise = prices climb as the holiday gets closer.
+      parties: [
+        { id: 'mnsshp', n: "Mickey's Not-So-Scary Halloween Party", park: 'Magic Kingdom', hrs: '7 PM to midnight; in the park from 4 PM', win: [807, 1031], p: [119, 229], kidOff: 10, rise: true, url: 'https://disneyworld.disney.go.com/events-tours/magic-kingdom/mickeys-not-so-scary-halloween-party/' },
+        { id: 'mvmcp', n: "Mickey's Very Merry Christmas Party", park: 'Magic Kingdom', hrs: '7 PM to midnight; in the park from 4 PM', win: [1108, 1222], p: [189, 229], kidOff: 10, rise: true, url: 'https://disneyworld.disney.go.com/events-tours/mickeys-very-merry-christmas-party/' },
+        { id: 'jolly', n: 'Disney Jollywood Nights', park: 'Hollywood Studios', hrs: '7:30 PM to 12:30 AM', win: [1107, 105], p: [169, 199], kidOff: 10, url: 'https://disneyworld.disney.go.com/events/jollywood-nights/purchase/' },
+        { id: 'ahmk', n: 'Disney After Hours: Magic Kingdom', park: 'Magic Kingdom', hrs: '10 PM to 1 AM, after the park closes', win: [112, 727], p: [175, 199], url: 'https://disneyworld.disney.go.com/events-tours/magic-kingdom/after-hours/' },
+        { id: 'ahhs', n: 'Disney After Hours: Hollywood Studios', park: 'Hollywood Studios', hrs: 'Late at night, after the park closes', win: [114, 912], p: [159, 199], url: 'https://disneyworld.disney.go.com/events-tours/after-hours/' },
+        { id: 'ahep', n: 'Disney After Hours: EPCOT', park: 'EPCOT', hrs: 'Late at night, after the park closes', win: [122, 924], p: [159, 189], url: 'https://disneyworld.disney.go.com/events-tours/after-hours/' },
+        { id: 'h2o', n: 'H2O Glow After Hours', park: 'Typhoon Lagoon water park', hrs: '8 PM to 11 PM; in the water park from 6 PM', win: [602, 905], p: [85, 89], kidOff: 20, url: 'https://disneyworld.disney.go.com/events/h2o-glow-after-hours/purchase/' },
+      ],
       hotelTax: 12.5, foodTax: 6.5, tip: 18, parkParking: 35,
       airport: 'MCO', fare: 350, bagFee: 40,
       transfers: [
@@ -109,6 +121,10 @@ window.MT_DATA = (() => {
       },
       ll: { multi: { n: 'Lightning Lane Multi Pass', p: 35, d: 'About $35 a day when bought ahead; more on the day.' }, single: { n: 'Lightning Lane Single Pass', p: 25, d: 'For the most popular rides.' } },
       photo: { n: 'PhotoPass', p: 90 },
+      parties: [
+        { id: 'obb', n: 'Oogie Boogie Bash', park: 'Disney California Adventure', hrs: '6 PM to 11 PM; in the park from 3 PM', win: [818, 1031], p: [139, 199], rise: true, url: 'https://disneyland.disney.go.com/events-tours/disney-california-adventure/oogie-boogie-bash-halloween-party/' },
+        { id: 'dlad', n: 'Disneyland After Dark', park: 'Disneyland Park', hrs: 'Themed nights (Sweethearts, Star Wars, Pride and more), late after the park closes', win: [122, 618], p: [159, 189], url: 'https://disneyland.disney.go.com/events-tours/after-dark/' },
+      ],
       hotelTax: 17, foodTax: 7.75, tip: 18, parkParking: 35,
       airport: 'SNA or LAX', fare: 380, bagFee: 40,
       transfers: [
@@ -150,6 +166,7 @@ window.MT_DATA = (() => {
       },
       ll: { multi: { n: 'Premier Access Ultimate', p: 150, d: 'Skip the line once on most rides, per day. About €100–€180.' }, single: { n: 'Premier Access One', p: 18, d: 'Skip the line on one ride. About €8–€25.' } },
       photo: { n: 'Disney PhotoPass', p: 90 },
+      parties: [], partyNote: 'Disneyland Paris has no separate party tickets right now. Its Halloween festival (late September to November 1) and Christmas season come with a regular park ticket.',
       hotelTax: 4, foodTax: 0, tip: 0, parkParking: 35,
       airport: 'CDG', fare: 1000, bagFee: 0,
       transfers: [
@@ -196,6 +213,7 @@ window.MT_DATA = (() => {
       },
       ll: { multi: null, single: { n: 'Disney Premier Access', p: 14, d: 'Skip the line on one ride: about ¥1,500–¥2,500.' } },
       photo: null,
+      parties: [], partyNote: 'Tokyo Disney Resort has no separate party tickets. Its Halloween (mid September to October 31) and Christmas events come with a regular park ticket.',
       hotelTax: 0, foodTax: 0, tip: 0, parkParking: 25,
       airport: 'HND or NRT', fare: 1300, bagFee: 0,
       transfers: [
@@ -235,6 +253,7 @@ window.MT_DATA = (() => {
       },
       ll: { multi: null, single: { n: 'Disney Premier Access', p: 25, d: 'Skip the line on one ride.' } },
       photo: null,
+      parties: [], partyNote: "Hong Kong Disneyland's Halloween and Christmas events come with a regular park ticket. Only the New Year's Eve countdown is sold separately.",
       hotelTax: 13, foodTax: 0, tip: 0, parkParking: 25,
       airport: 'HKG', fare: 1300, bagFee: 0,
       transfers: [
@@ -271,6 +290,7 @@ window.MT_DATA = (() => {
       },
       ll: { multi: null, single: { n: 'Disney Premier Access', p: 15, d: 'Skip the line on one ride.' } },
       photo: null,
+      parties: [], partyNote: "Magic Trip doesn't know of any separate party tickets at Shanghai Disneyland. Its seasonal events usually come with a regular park ticket.",
       hotelTax: 0, foodTax: 0, tip: 0, parkParking: 15,
       airport: 'PVG', fare: 1200, bagFee: 0,
       transfers: [
