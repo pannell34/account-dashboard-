@@ -94,6 +94,7 @@ button { cursor: pointer; }
 .neg.on { background: var(--gold); border-color: var(--gold); color: #11131a; }
 .neg:active { transform: translateY(1px); }
 .portal { font-size: 12.5px; margin-top: 6px; }
+.spot-auto { margin: 4px 0 6px; font-size: 12.5px; color: #ffcf7a; line-height: 1.35; }
 
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 8px; }
 .tbtn { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 8px 4px 7px; border-radius: 10px;
