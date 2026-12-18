@@ -465,8 +465,9 @@
   }
 
   function drawSpot(w) {
-    const p = w.spot && w.spot[view.dim];
-    if (!p) return;
+    if (view.dim === 1 && !(w.spot && w.spot[1])) return;
+    const p = spotOf(w, view.dim);
+    if (p.unset) return;
     const [sx, sy] = toScreen(p.x, p.z);
     const X = sx * DPR, Y = sy * DPR, r = 9 * DPR;
     ctx.save();
@@ -616,8 +617,8 @@
   $('#btnZoomOut').onclick = () => zoomAt(W / 2, midY(), 2);
   $('#btnMe').onclick = () => {
     const w = cur();
-    const p = w && w.spot && w.spot[view.dim];
-    if (p) flyTo(p.x, p.z, Math.min(view.bpp, 2));
+    const p = w && spotOf(w, view.dim);
+    if (p && !p.unset) flyTo(p.x, p.z, Math.min(view.bpp, 2));
     else { toast('Set your spot first (bottom panel)'); }
   };
 
@@ -707,11 +708,24 @@
   }
   panel.querySelector('.grab').onclick = () => { S.panelMini = !S.panelMini; save(); renderPanel(); };
 
+  // My spot for a dimension. If you haven't typed one there, the Nether follows
+  // your Overworld spot (X and Z ÷ 8, like a portal) and the Overworld follows
+  // your Nether spot (× 8). Typing a spot in a dimension makes it its own.
   function spotOf(w, dim) {
     w.spot = w.spot || {};
-    if (!w.spot[dim]) w.spot[dim] = { x: 0, y: dim === -1 ? 64 : 64, z: 0, unset: true };
+    const own = w.spot[dim];
+    if (own && !own.unset && !own.auto) return own;
+    const od = dim === 0 ? -1 : dim === -1 ? 0 : null;
+    const o = od === null ? null : w.spot[od];
+    if (o && !o.unset && !o.auto) {
+      w.spot[dim] = dim === -1
+        ? { x: Math.floor(o.x / 8), y: 64, z: Math.floor(o.z / 8), auto: true }
+        : { x: o.x * 8, y: 64, z: o.z * 8, auto: true };
+    } else if (!own || own.auto) w.spot[dim] = { x: 0, y: 64, z: 0, unset: true };
     return w.spot[dim];
   }
+  // Called when you type or pick a spot: it's now yours in this dimension.
+  const mine = (p) => { p.unset = false; p.auto = false; return p; };
 
   function renderPanel() {
     const w = cur();
@@ -751,6 +765,8 @@
     body.innerHTML = `
       <div class="spot">
         <div class="spot-h"><b>📍 My spot</b><span class="muted">${DIMS[dim]}${sp.unset ? ' · type where you are' : ''}</span></div>
+        ${sp.auto ? `<p class="spot-auto">${dim === -1 ? 'Worked out from your Overworld spot (÷ 8), where a portal there would take you. Walked somewhere else in the Nether? Type where you are now.'
+          : 'Worked out from your Nether spot (× 8). Type where you are in the Overworld if it’s somewhere else.'}</p>` : ''}
         <div class="xyz">${field('X', sp.unset ? '' : sp.x, '0')}${field('Y', sp.unset ? '' : sp.y, '64')}${field('Z', sp.unset ? '' : sp.z, '0')}</div>
         ${dim !== 1 ? `<div class="portal muted">${dim === 0 ? 'In the Nether this is' : 'In the Overworld this is'} <b id="portalXZ"></b></div>` : ''}
       </div>
@@ -760,7 +776,10 @@
       const x = parseInt($('#spX').value, 10), y = parseInt($('#spY').value, 10), z = parseInt($('#spZ').value, 10);
       const p = spotOf(w, dim);
       p.x = isFinite(x) ? x : 0; p.y = isFinite(y) ? y : 64; p.z = isFinite(z) ? z : 0;
+      p.auto = false;
       p.unset = !(isFinite(x) || isFinite(z));
+      const note = $('.spot-auto', body);
+      if (note) note.remove();
       save(); draw(); portalText();
     };
     const portalText = () => {
@@ -921,8 +940,8 @@
     const tpY = (it.cave || it.slime) ? (it.top != null ? plain(it.top + 1) : '~') : yTxt || '~';
     $('#iTp').onclick = () => copyText(`/tp @s ${plain(it.x)} ${tpY} ${plain(it.z)}`);
     $('#iSpot').onclick = () => {
-      const p = spotOf(w, view.dim);
-      p.x = Math.round(it.x); p.z = Math.round(it.z); if (yi.v != null) p.y = Math.round(yi.v); p.unset = false;
+      const p = mine(spotOf(w, view.dim));
+      p.x = Math.round(it.x); p.z = Math.round(it.z); if (yi.v != null) p.y = Math.round(yi.v);
       save(); sel = null; showPanel('home'); toast('Your spot moved here');
     };
   }
@@ -1200,7 +1219,7 @@
       const X = x, Z = b == null ? a : b, Y = b == null ? null : a;
       out.push({ label: `🧭 Go to X ${fmt(X)}, Z ${fmt(Z)}`, run: () => { flyTo(X, Z, Math.min(view.bpp, 2)); select({ point: true, x: X, z: Z }); } });
       out.push({ label: `📍 Make X ${fmt(X)}${Y == null ? '' : `, Y ${fmt(Y)}`}, Z ${fmt(Z)} my spot`, run: () => {
-        const p = spotOf(w, view.dim); p.x = X; p.z = Z; if (Y != null) p.y = Y; p.unset = false; save(); showPanel('home'); flyTo(X, Z);
+        const p = mine(spotOf(w, view.dim)); p.x = X; p.z = Z; if (Y != null) p.y = Y; save(); showPanel('home'); flyTo(X, Z);
       } });
       return out;
     }
@@ -1356,7 +1375,7 @@
       if (view.dim === 0 && dim === -1) { x /= 8; z /= 8; bpp = Math.max(MIN_BPP, bpp / 8); }
       else if (view.dim === -1 && dim === 0) { x *= 8; z *= 8; bpp = Math.min(MAX_BPP, bpp * 8); }
       else if (dim === 1) { x = 0; z = 0; bpp = 8; }
-      else if (view.dim === 1) { const p = w && w.spot && w.spot[dim]; x = p ? p.x : 0; z = p ? p.z : 0; bpp = 4; }
+      else if (view.dim === 1) { const p = w && spotOf(w, dim); x = p && !p.unset ? p.x : 0; z = p && !p.unset ? p.z : 0; bpp = 4; }
       Object.assign(view, { dim, x, z, bpp });
       sel = null; queue = [];
       setDimButtons(); updateHlChip(); rememberView(); showPanel('home'); draw();
