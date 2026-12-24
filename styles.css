@@ -757,3 +757,7 @@ button.bz-tile.active { border-color: rgba(100,210,255,.6); background: linear-g
 .cc-lines .cc-ans-row b { font-weight: 700; white-space: nowrap; }
 .cc-answer .cc-result { margin-top: 10px; }
 .cc-answer .cc-result + .cc-s { margin-top: 6px; }
+
+/* Bank sent $0 (overnight update): last real balance kept */
+.linked-note.held { background: rgba(255,176,32,.08); border-color: rgba(255,176,32,.3); color: #ffe2b0; }
+.linked-note.held svg { color: var(--amber); }
