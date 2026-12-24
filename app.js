@@ -2167,6 +2167,7 @@
       <div><div class="detail-bal">${isLiab(a) ? '−' : ''}${money(Math.abs(l?.balance ?? 0))}</div>
         <div class="muted small">Updated ${l ? fmtDate(l.date) : 'never'}</div></div>
       ${a.plaid ? `<div class="linked-note">${ICONS.link}<span>Connected with Plaid${a.plaid.mask ? ` · ••${esc(a.plaid.mask)}` : ''}. Updates automatically — you can still type a balance below.</span></div>` : ''}
+      ${a.plaid?.zero ? `<div class="linked-note held">${ICONS.sync}<span>${esc(a.institution || 'The bank')} sent $0 at ${new Date(a.plaid.zero.since).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}. Banks often do that during their overnight update, so this is the last real balance. It updates once the bank sends one. If it really is $0, type 0 below.</span></div>` : ''}
       <div class="detail-chart"><svg id="dChart" class="chart"></svg></div>
       <div class="field"><label for="dBal">New balance</label><div class="money-input"><input id="dBal" inputmode="decimal" placeholder="${l ? l.balance.toFixed(2) : '0.00'}"/></div></div>
       <div class="field"><label for="dDate">As of</label><input id="dDate" type="date" value="${today()}" max="${today()}"/></div>
@@ -2607,6 +2608,35 @@
     return 'other';
   }
 
+  // Some banks report $0 while they run their overnight update (First Financial, early in the morning).
+  // Plaid keeps that $0 until it next checks the bank, later in the day. So when an account that had
+  // money (not a card or loan) suddenly comes back as exactly $0, keep its last balance. Take the $0
+  // only once it has lasted 12 hours. A gap of more than 16 hours between looks starts the count over,
+  // because the balance may have been fine in between. A balance typed by hand always wins.
+  const ZERO_HOLD_MS = 12 * 3600e3, ZERO_GAP_MS = 16 * 3600e3;
+  const isZero = (x) => x != null && Math.abs(x) < 0.005;
+  /** The balance and available amount to use, or {held: true} to keep the last ones for now. */
+  function plaidValues(a, pa) {
+    const num = (x) => (x != null && isFinite(x) ? +x : null);
+    const cur = num(pa.current), av = num(pa.available);
+    if (isLiab(a)) return { bal: cur ?? av, av }; // cards and loans: $0 is normal (paid off)
+    const curNone = cur == null || isZero(cur), avNone = av == null || isZero(av);
+    if (curNone && avNone) {
+      const prev = latest(a)?.balance, p = a.plaid;
+      if ((isZero(cur) || isZero(av)) && prev != null && Math.abs(prev) >= 1) {
+        const now = Date.now();
+        if (!p.zero || now - p.zero.last > ZERO_GAP_MS) p.zero = { since: now, last: now };
+        else p.zero.last = now;
+        if (p.zero.last - p.zero.since < ZERO_HOLD_MS) return { held: true };
+      }
+      delete p.zero;
+      return { bal: cur ?? av, av };
+    }
+    delete a.plaid.zero;
+    if (curNone) return { bal: av, av };   // no balance but real money available: use that
+    return { bal: cur, av: avNone ? null : av }; // $0 available next to real money: not trusted
+  }
+
   /** Writes today's Plaid balances into matching accounts; optionally creates new ones. Returns # created. */
   function applyPlaidAccounts(item, accounts, addNew) {
     let created = 0;
@@ -2622,9 +2652,12 @@
         state.accounts.push(a);
         created++;
       }
-      if (a.plaid) { a.plaid.available = pa.available ?? null; a.plaid.syncedAt = Date.now(); }
-      const v = pa.current ?? pa.available;
-      if (v == null || !isFinite(v)) continue;
+      if (!a.plaid) continue;
+      const pv = plaidValues(a, pa);
+      if (pv.held) continue;
+      a.plaid.available = pv.av; a.plaid.syncedAt = Date.now();
+      const v = pv.bal;
+      if (v == null) continue;
       setBalance(a, today(), isLiab(a) ? Math.abs(v) : v);
     }
     return created;
@@ -2708,7 +2741,9 @@
     const bad = state.plaid.items.some((i) => i.error);
     row.classList.toggle('spinning', syncing);
     row.classList.toggle('bad', bad);
-    row.innerHTML = `${ICONS.sync}<span>${syncing ? 'Updating balances…' : bad ? 'A bank needs reconnecting — open Settings' : `Bank balances updated ${ago(state.plaid.lastSync)}`}</span>${syncing || bad ? '' : '<b>Refresh</b>'}`;
+    const held = [...new Set(state.accounts.filter((a) => a.plaid?.zero).map((a) => a.institution || a.name))];
+    const heldNote = held.length ? ` · ${esc(held.join(', '))} sent $0, kept last balance` : '';
+    row.innerHTML = `${ICONS.sync}<span>${syncing ? 'Updating balances…' : bad ? 'A bank needs reconnecting — open Settings' : `Bank balances updated ${ago(state.plaid.lastSync)}${heldNote}`}</span>${syncing || bad ? '' : '<b>Refresh</b>'}`;
   }
 
   function addChooser() {
