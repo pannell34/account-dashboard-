@@ -356,6 +356,7 @@
     { key: 'stats', title: 'Highlights', sub: 'Assets, Liabilities and Top mover tiles', icon: 'tiles', color: '#00c853' },
     { key: 'cash', title: 'Cash check', sub: 'Can checking cover the bills before payday', icon: 'wallet', color: '#ff9f0a' },
     { key: 'biz', title: 'Business', sub: 'Business cash flow forecast, 1 month to 5 years', icon: 'briefcase', color: '#64d2ff' },
+    { key: 'bizGoals', title: 'Business goals', sub: 'Goals for the business, kept apart from your own', icon: 'target', color: '#5e5ce6' },
     { key: 'budget', title: 'Goals', sub: 'Short, medium and long term goals to check off', icon: 'target', color: '#30d158' },
     { key: 'growth', title: 'Growth', sub: 'Net worth change over time', icon: 'trend', color: '#00b8d9' },
     { key: 'monthly', title: 'Monthly change', sub: 'Bar chart of the last 12 months', icon: 'bars', color: '#0a84ff' },
@@ -448,7 +449,7 @@
     renderGrowth(total);
     renderForecast(total);
     renderCashMini();
-    renderBudget();
+    Object.keys(GOALS).forEach(renderGoals);
     renderBizMini();
 
     // one-line summaries shown on folded section headers
@@ -1173,7 +1174,8 @@
     });
   }
 
-  // ---------------------------------------------------------------- Goals (stored as state.budget): short / medium / long term costs
+  // ---------------------------------------------------------------- Goals: short / medium / long term costs
+  // Two separate lists that work the same way: personal (state.budget) and business (state.bizGoals).
   // Each item costs something monthly, yearly or once, and belongs to a term. Check items off when
   // they're attained: one-time goals stay done; monthly items reset each month, yearly items each year.
   const BD_FREQ = { monthly: 'Monthly', annual: 'Yearly', once: 'One time' };
@@ -1182,7 +1184,14 @@
     medium: { label: 'Medium term', hint: '1–3 years', color: '#7C5CFF' },
     long: { label: 'Long term', hint: '3+ years', color: '#FF4D9D' },
   };
-  const budgetState = () => (state.budget ||= { items: [], filter: 'all' });
+  const GOALS = {
+    budget: { id: 'bd', list: 'goals', add: 'Add a goal', edit: 'Edit goal', eg: 'Car insurance, Vacation, New roof',
+      empty: "Add goals you're paying for or saving toward — like car insurance (yearly), a gym membership (monthly), or a vacation or new roof (one time). Check them off as you reach them." },
+    bizGoals: { id: 'bg', list: 'business goals', add: 'Add a business goal', edit: 'Edit business goal', shortSum: true, // the longer title leaves less room when folded
+      eg: 'New equipment, Business insurance',
+      empty: 'Add goals your business is paying for or saving toward — like business insurance (yearly), software (monthly), or new equipment (one time). Check them off as you reach them.' },
+  };
+  const goalState = (g) => (state[g] ||= { items: [], filter: 'all' });
   const periodKey = (it) => (it.freq === 'monthly' ? today().slice(0, 7) : it.freq === 'annual' ? today().slice(0, 4) : null);
   const bdDone = (it) => (it.freq === 'once' ? !!it.doneAt : it.doneFor === periodKey(it));
   /** What's still needed for the current period (one-time: cost minus saved so far). */
@@ -1200,8 +1209,8 @@
     return m <= 0 ? { overdue: true, left } : { amount: left / m, months: m };
   }
 
-  function budgetTotals() {
-    const items = budgetState().items;
+  function goalTotals(g) {
+    const items = goalState(g).items;
     const cost = (f) => items.filter((x) => x.freq === f).reduce((s, x) => s + (+x.cost || 0), 0);
     const monthly = cost('monthly'), annual = cost('annual');
     const once = items.filter((x) => x.freq === 'once');
@@ -1238,18 +1247,20 @@
     </div>`;
   }
 
-  function renderBudget() {
-    const b = budgetState(), tot = budgetTotals();
-    $('#sum-budget').textContent = tot.n ? `${tot.done} of ${tot.n} attained · ${moneyShort(tot.toGo)} to go` : 'Add your first goal';
-    $('#bdTotals').innerHTML = tot.n ? `
+  function renderGoals(g) {
+    const G = GOALS[g], el = (part) => $(`#${G.id}${part}`);
+    if (!el('List')) return;
+    const b = goalState(g), tot = goalTotals(g);
+    $(`#sum-${g}`).textContent = tot.n ? `${G.shortSum ? `${tot.done}/${tot.n}` : `${tot.done} of ${tot.n} attained`} · ${moneyShort(tot.toGo)} to go` : 'Add your first goal';
+    el('Totals').innerHTML = tot.n ? `
       <div class="bd-tile"><span>Monthly</span><b>${moneyShort(tot.perMonth)}</b><small>per month</small></div>
       <div class="bd-tile"><span>Yearly</span><b>${moneyShort(tot.perYear)}</b><small>per year</small></div>
       <div class="bd-tile"><span>One-time</span><b>${moneyShort(tot.oneTimeLeft)}</b><small>still to go</small></div>` : '';
     const pctDone = tot.n ? (tot.done / tot.n) * 100 : 0;
-    $('#bdProgress').innerHTML = tot.n ? `<div class="bd-bar"><i style="width:${pctDone.toFixed(1)}%"></i></div>
+    el('Progress').innerHTML = tot.n ? `<div class="bd-bar"><i style="width:${pctDone.toFixed(1)}%"></i></div>
       <div class="bd-progtext"><span><b>${tot.done}</b> of ${tot.n} attained</span><span>${money(tot.toGo)} to go</span></div>` : '';
-    $('#bdFilter').hidden = !tot.n;
-    $('#bdFilter').innerHTML = [['all', 'All'], ...Object.entries(BD_TERM).map(([k, v]) => [k, v.label.replace(' term', '')])]
+    el('Filter').hidden = !tot.n;
+    el('Filter').innerHTML = [['all', 'All'], ...Object.entries(BD_TERM).map(([k, v]) => [k, v.label.replace(' term', '')])]
       .map(([k, l]) => {
         const c = k === 'all' ? tot.n : b.items.filter((x) => x.term === k).length;
         return `<button data-term="${k}" class="${(b.filter || 'all') === k ? 'active' : ''}">${l}<small>${c}</small></button>`;
@@ -1257,13 +1268,13 @@
     const list = b.items.filter((x) => (b.filter || 'all') === 'all' || x.term === b.filter);
     // open items first (soonest target first), attained ones at the bottom
     const sorted = [...list].sort((x, y) => (bdDone(x) - bdDone(y)) || ((x.target || '9999') < (y.target || '9999') ? -1 : (x.target || '9999') > (y.target || '9999') ? 1 : 0));
-    $('#bdList').innerHTML = !tot.n
-      ? `<p class="hint bd-empty">Add goals you're paying for or saving toward — like car insurance (yearly), a gym membership (monthly), or a vacation or new roof (one time). Check them off as you reach them.</p>`
+    el('List').innerHTML = !tot.n
+      ? `<p class="hint bd-empty">${G.empty}</p>`
       : sorted.length ? sorted.map(bdRowHTML).join('') : '<p class="hint bd-empty">Nothing in this term yet.</p>';
   }
 
-  function toggleBudgetItem(id) {
-    const it = budgetState().items.find((x) => x.id === id); if (!it) return;
+  function toggleGoal(g, id) {
+    const it = goalState(g).items.find((x) => x.id === id); if (!it) return;
     const was = bdDone(it);
     if (it.freq === 'once') it.doneAt = was ? null : today();
     else it.doneFor = was ? null : periodKey(it);
@@ -1274,15 +1285,15 @@
     }
   }
 
-  function budgetItemSheet(id) {
-    const b = budgetState();
+  function goalSheet(g, id) {
+    const b = goalState(g), G = GOALS[g];
     const editing = b.items.find((x) => x.id === id);
     const it = editing ? { ...editing } : { name: '', cost: '', freq: 'once', term: 'short', target: '', saved: '', note: '' };
     const seg = (name, opts, val) => `<div class="chips seg" data-seg="${name}">${Object.entries(opts).map(([k, v]) =>
       `<button type="button" data-v="${k}" class="${k === val ? 'active' : ''}">${typeof v === 'string' ? v : `${v.label.replace(' term', '')}<small>${v.hint}</small>`}</button>`).join('')}</div>`;
     openSheet(`
-      <h3>${editing ? 'Edit goal' : 'Add a goal'}</h3>
-      <div class="field"><label for="bdName">What is it?</label><input id="bdName" placeholder="e.g. Car insurance, Vacation, New roof" value="${esc(it.name)}" autocomplete="off"/></div>
+      <h3>${editing ? G.edit : G.add}</h3>
+      <div class="field"><label for="bdName">What is it?</label><input id="bdName" placeholder="e.g. ${G.eg}" value="${esc(it.name)}" autocomplete="off"/></div>
       <div class="field"><label for="bdCost">Cost</label><div class="money-input"><input id="bdCost" inputmode="decimal" placeholder="0.00" value="${it.cost !== '' && it.cost != null ? it.cost : ''}"/></div></div>
       <div class="field"><label>How often</label>${seg('freq', BD_FREQ, it.freq)}</div>
       <div class="field"><label>Term</label>${seg('term', BD_TERM, it.term)}</div>
@@ -1343,10 +1354,10 @@
           if (editing.freq !== fields.freq) { editing.doneAt = null; editing.doneFor = null; }
           Object.assign(editing, fields);
         } else b.items.push({ id: uid(), ...fields, doneAt: null, doneFor: null, created: today() });
-        save(); closeSheet(); render(); toast(editing ? 'Saved' : 'Added to your goals');
+        save(); closeSheet(); render(); toast(editing ? 'Saved' : `Added to your ${G.list}`);
       };
       if (editing) $('#bdDel', root).onclick = () => {
-        if (!confirm(`Delete “${editing.name}” from your goals?`)) return;
+        if (!confirm(`Delete “${editing.name}” from your ${G.list}?`)) return;
         b.items = b.items.filter((x) => x !== editing);
         save(); closeSheet(); render(); toast('Deleted');
       };
@@ -2381,6 +2392,7 @@
             plaid: data.plaid?.items ? { items: data.plaid.items, lastSync: 0 } : state.plaid,
             cash: data.cash || state.cash,
             budget: data.budget || state.budget,
+            bizGoals: data.bizGoals || state.bizGoals,
             biz: data.biz || state.biz,
           };
           save(); closeSheet(); render(); toast('Backup restored');
@@ -2482,18 +2494,21 @@
   };
   $('#stats').onclick = openFromTile;
   $('#btnCash').onclick = () => cashSheet();
-  $('#bdAdd').onclick = () => budgetItemSheet();
   $('#btnBiz').onclick = () => bizSheet();
-  $('#bdFilter').onclick = (e) => {
-    const b = e.target.closest('[data-term]'); if (!b) return;
-    budgetState().filter = b.dataset.term; save(); renderBudget();
-  };
-  $('#bdList').onclick = (e) => {
-    const chk = e.target.closest('[data-check]');
-    if (chk) return toggleBudgetItem(chk.dataset.check);
-    const ed = e.target.closest('[data-edit]');
-    if (ed) budgetItemSheet(ed.dataset.edit);
-  };
+  for (const [g, { id }] of Object.entries(GOALS)) {
+    if (!$(`#${id}List`)) continue;
+    $(`#${id}Add`).onclick = () => goalSheet(g);
+    $(`#${id}Filter`).onclick = (e) => {
+      const b = e.target.closest('[data-term]'); if (!b) return;
+      goalState(g).filter = b.dataset.term; save(); renderGoals(g);
+    };
+    $(`#${id}List`).onclick = (e) => {
+      const chk = e.target.closest('[data-check]');
+      if (chk) return toggleGoal(g, chk.dataset.check);
+      const ed = e.target.closest('[data-edit]');
+      if (ed) goalSheet(g, ed.dataset.edit);
+    };
+  }
   $('#btnAllHidden').onclick = () => { state.settings.setOpen = { ...(state.settings.setOpen || {}), home: true }; save(); settingsSheet(); };
   $('#donutView').onclick = openFromTile;
   $('#fcYears').onclick = (e) => {
